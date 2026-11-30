@@ -42,7 +42,6 @@ const notification_service_1 = require("./notification-service");
  * Server authoritatively binds memberId to auth.uid and forces status to 'pending'.
  */
 exports.submitContribution = (0, https_1.onCall)({ cors: true }, async (request) => {
-    var _a, _b, _c;
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
     const { amount, period, proofUrl } = request.data || {};
@@ -59,11 +58,15 @@ exports.submitContribution = (0, https_1.onCall)({ cors: true }, async (request)
     try {
         const db = admin.firestore();
         const userSnap = await db.collection('users').doc(request.auth.uid).get();
-        const userRole = (_a = userSnap.data()) === null || _a === void 0 ? void 0 : _a.role;
+        const userData = userSnap.data();
+        const userRole = userData === null || userData === void 0 ? void 0 : userData.role;
         const isSeniorAcct = userRole === 'senior_accountant';
+        const memberName = (userData === null || userData === void 0 ? void 0 : userData.name) || (userData === null || userData === void 0 ? void 0 : userData.displayName) || (userData === null || userData === void 0 ? void 0 : userData.email) || 'A member';
         const contributionRef = db.collection('contributions').doc();
         await contributionRef.set({
             memberId: request.auth.uid,
+            memberName: memberName,
+            staffName: memberName,
             amount: parsedAmount,
             period: period.trim(),
             date: admin.firestore.FieldValue.serverTimestamp(),
@@ -75,7 +78,6 @@ exports.submitContribution = (0, https_1.onCall)({ cors: true }, async (request)
             seniorReviewJustification: isSeniorAcct ? 'Self-submitted by Senior Accountant (Forwarded directly to Reviewer)' : null,
             justification: `Self-submitted contribution for ${period.trim()}`
         });
-        const memberName = ((_b = userSnap.data()) === null || _b === void 0 ? void 0 : _b.name) || ((_c = userSnap.data()) === null || _c === void 0 ? void 0 : _c.email) || 'A member';
         await (0, notification_service_1.notifyRoles)(db, ['accountant', 'senior_accountant', 'reviewer', 'admin'], {
             title: 'New Contribution Slip Uploaded',
             message: `${memberName} uploaded a contribution slip of ${parsedAmount.toLocaleString()} RWF for ${period.trim()}. Pending verification.`,
@@ -113,8 +115,13 @@ exports.recordContribution = (0, https_1.onCall)({ cors: true }, async (request)
         const callerRole = adminData === null || adminData === void 0 ? void 0 : adminData.role;
         const isSeniorAcct = callerRole === 'senior_accountant';
         const isSelfSubmission = memberId === request.auth.uid;
+        const targetUserSnap = await db.collection('users').doc(memberId).get();
+        const targetUserData = targetUserSnap.data();
+        const targetMemberName = (targetUserData === null || targetUserData === void 0 ? void 0 : targetUserData.name) || (targetUserData === null || targetUserData === void 0 ? void 0 : targetUserData.displayName) || (targetUserData === null || targetUserData === void 0 ? void 0 : targetUserData.email) || 'Unknown Member';
         batch.set(contributionRef, {
             memberId,
+            memberName: targetMemberName,
+            staffName: targetMemberName,
             amount: Number(amount),
             period,
             date: admin.firestore.FieldValue.serverTimestamp(),
@@ -700,6 +707,7 @@ exports.approveContributionBatch = (0, https_1.onCall)({ cors: true }, async (re
                 batchTitle: batchData.title,
                 notes: item.notes || `Populated via Batch ${batchData.batchId}`,
                 staffName: item.staffName || null,
+                memberName: item.staffName || null,
                 staffEmail: item.staffEmail || null,
                 recordedBy: batchData.initiatedBy,
                 approvedBy: request.auth.uid,
@@ -964,6 +972,7 @@ exports.bulkApproveContributionBatches = (0, https_1.onCall)({ cors: true }, asy
                         batchTitle: batchData.title,
                         notes: item.notes || `Populated via Batch ${batchData.batchId}`,
                         staffName: item.staffName || null,
+                        memberName: item.staffName || null,
                         staffEmail: item.staffEmail || null,
                         recordedBy: batchData.initiatedBy,
                         approvedBy: request.auth.uid,

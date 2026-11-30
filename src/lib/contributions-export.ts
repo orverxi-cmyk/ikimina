@@ -190,7 +190,7 @@ export function exportContributionsToExcel(options: ExportContributionsOptions):
   // ───────────────────────────────────────────────────────────────────────────
   const ledgerRows = slips.map((slip, index) => {
     const member = getMember(slip.memberId);
-    const memberName = member?.name || member?.displayName || slip.memberName || slip.memberId || 'Unknown Member';
+    const memberName = member?.name || member?.displayName || slip.staffName || slip.memberName || (slip.status === 'paid_out' ? 'Former Member' : (slip.memberId || 'Unknown Member'));
     const memberEmail = member?.email || slip.memberEmail || '—';
     const memberPhone = member?.phone || member?.phoneNumber || '—';
     const memberRole = formatRoleLabel(member?.role);
@@ -281,7 +281,7 @@ export function exportContributionsToExcel(options: ExportContributionsOptions):
     slips.forEach(slip => {
       const mid = slip.memberId || 'unassigned';
       const m = getMember(mid);
-      const name = m?.name || m?.displayName || slip.memberName || mid;
+      const name = m?.name || m?.displayName || slip.staffName || slip.memberName || (slip.status === 'paid_out' ? 'Former Member' : mid);
       const email = m?.email || slip.memberEmail || '—';
       const phone = m?.phone || m?.phoneNumber || '—';
       const role = formatRoleLabel(m?.role);

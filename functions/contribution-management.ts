@@ -28,13 +28,17 @@ export const submitContribution = onCall({ cors: true }, async (request) => {
     try {
         const db = admin.firestore();
         const userSnap = await db.collection('users').doc(request.auth.uid).get();
-        const userRole = userSnap.data()?.role;
+        const userData = userSnap.data();
+        const userRole = userData?.role;
         const isSeniorAcct = userRole === 'senior_accountant';
+        const memberName = userData?.name || userData?.displayName || userData?.email || 'A member';
 
         const contributionRef = db.collection('contributions').doc();
 
         await contributionRef.set({
             memberId: request.auth.uid,
+            memberName: memberName,
+            staffName: memberName,
             amount: parsedAmount,
             period: period.trim(),
             date: admin.firestore.FieldValue.serverTimestamp(),
@@ -47,7 +51,6 @@ export const submitContribution = onCall({ cors: true }, async (request) => {
             justification: `Self-submitted contribution for ${period.trim()}`
         });
 
-        const memberName = userSnap.data()?.name || userSnap.data()?.email || 'A member';
         await notifyRoles(db, ['accountant', 'senior_accountant', 'reviewer', 'admin'], {
             title: 'New Contribution Slip Uploaded',
             message: `${memberName} uploaded a contribution slip of ${parsedAmount.toLocaleString()} RWF for ${period.trim()}. Pending verification.`,
@@ -92,8 +95,14 @@ export const recordContribution = onCall({ cors: true }, async (request) => {
         const isSeniorAcct = callerRole === 'senior_accountant';
         const isSelfSubmission = memberId === request.auth.uid;
 
+        const targetUserSnap = await db.collection('users').doc(memberId).get();
+        const targetUserData = targetUserSnap.data();
+        const targetMemberName = targetUserData?.name || targetUserData?.displayName || targetUserData?.email || 'Unknown Member';
+
         batch.set(contributionRef, {
             memberId,
+            memberName: targetMemberName,
+            staffName: targetMemberName,
             amount: Number(amount),
             period,
             date: admin.firestore.FieldValue.serverTimestamp(),
@@ -756,6 +765,7 @@ export const approveContributionBatch = onCall({ cors: true }, async (request) =
                 batchTitle: batchData.title,
                 notes: item.notes || `Populated via Batch ${batchData.batchId}`,
                 staffName: item.staffName || null,
+                memberName: item.staffName || null,
                 staffEmail: item.staffEmail || null,
                 recordedBy: batchData.initiatedBy,
                 approvedBy: request.auth.uid,
@@ -1057,6 +1067,7 @@ export const bulkApproveContributionBatches = onCall({ cors: true }, async (requ
                         batchTitle: batchData.title,
                         notes: item.notes || `Populated via Batch ${batchData.batchId}`,
                         staffName: item.staffName || null,
+                        memberName: item.staffName || null,
                         staffEmail: item.staffEmail || null,
                         recordedBy: batchData.initiatedBy,
                         approvedBy: request.auth.uid,

@@ -174,8 +174,43 @@ export default function AdminContributionsPage() {
   const members = useMemo(() => membersSnap?.docs.map(d => ({ id: d.id, ...d.data() })) || [], [membersSnap]);
   const memberMap = useMemo(() => new Map(members.map((m: any) => [m.id, m])), [members]);
 
-  const getMemberData = (id: string) => (memberMap.get(id) as any) || null;
-  const getMemberName = (id: string) => (memberMap.get(id) as any)?.name || id || 'Unknown Member';
+  // Fetch final payouts archive to resolve names of exited/paid-out members
+  const finalPayoutsQuery = useMemoFirebase(
+    () => isAuthorized ? collection(firestore, 'final_payouts') : null,
+    [firestore, isAuthorized]
+  );
+  const { data: finalPayoutsSnap } = useCollection(finalPayoutsQuery);
+  const finalPayoutsMap = useMemo(() => {
+    const map = new Map<string, any>();
+    finalPayoutsSnap?.docs.forEach(d => {
+      const p = d.data();
+      if (p.memberId && p.memberName) {
+        map.set(p.memberId, p);
+      }
+    });
+    return map;
+  }, [finalPayoutsSnap]);
+
+  const getMemberData = (id: string) => (memberMap.get(id) as any) || finalPayoutsMap.get(id) || null;
+  const getMemberName = (id: string, slip?: any) => {
+    const targetId = id || slip?.memberId;
+    if (memberMap.has(targetId)) {
+      const m: any = memberMap.get(targetId);
+      if (m?.name) return m.name;
+      if (m?.displayName) return m.displayName;
+    }
+    if (slip?.staffName && typeof slip.staffName === 'string' && slip.staffName.trim()) {
+      return slip.staffName.trim();
+    }
+    if (slip?.memberName && typeof slip.memberName === 'string' && slip.memberName.trim()) {
+      return slip.memberName.trim();
+    }
+    const payout = finalPayoutsMap.get(targetId);
+    if (payout?.memberName) {
+      return payout.memberName;
+    }
+    return targetId ? 'Former Member' : 'Unknown Member';
+  };
 
   const registeredMembers: RegisteredMember[] = useMemo(() => {
     return members.map((m: any) => ({
@@ -270,14 +305,14 @@ export default function AdminContributionsPage() {
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter(s =>
-        getMemberName(s.memberId).toLowerCase().includes(q) ||
+        getMemberName(s.memberId, s).toLowerCase().includes(q) ||
         (s.period || '').toLowerCase().includes(q) ||
         (s.status || '').toLowerCase().includes(q) ||
         String(s.amount || '').includes(q)
       );
     }
     return list;
-  }, [activeTab, pendingSlips, approvedSlips, allSlips, search, memberMap]);
+  }, [activeTab, pendingSlips, approvedSlips, allSlips, search, memberMap, finalPayoutsMap]);
 
   // Filtered batches based on active tab and search query
   const filteredBatches = useMemo(() => {
@@ -1053,7 +1088,7 @@ function SlipsTable({
   slips: any[];
   loading: boolean;
   currency: string;
-  getMemberName: (id: string) => string;
+  getMemberName: (id: string, slip?: any) => string;
   isSuperAdmin: boolean;
   isSeniorAccountant: boolean;
   isReviewer: boolean;
@@ -1101,7 +1136,7 @@ function SlipsTable({
                   return (
                     <TableRow key={slip.id} className="hover:bg-muted/30">
                       <TableCell className="px-4 py-3">
-                        <div className="font-semibold text-sm text-foreground">{getMemberName(slip.memberId)}</div>
+                        <div className="font-semibold text-sm text-foreground">{getMemberName(slip.memberId, slip)}</div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {isSelf && (
                             <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[8px] font-bold">

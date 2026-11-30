@@ -492,11 +492,15 @@ exports.approveFinalPayout = (0, https_1.onCall)({ cors: true }, async (request)
         for (let i = 0; i < contribDocs.length; i += BATCH_LIMIT) {
             const batch = db.batch();
             contribDocs.slice(i, i + BATCH_LIMIT).forEach(d => {
-                if (d.data().status === 'verified') {
+                const data = d.data();
+                const resolvedMemberName = payout.memberName || data.memberName || data.staffName || 'Former Member';
+                if (data.status === 'verified') {
                     batch.update(d.ref, {
                         status: 'paid_out',
                         finalPayoutId: payoutId,
                         paidOutAt: admin.firestore.FieldValue.serverTimestamp(),
+                        memberName: resolvedMemberName,
+                        staffName: resolvedMemberName,
                     });
                 }
                 else {
@@ -505,6 +509,8 @@ exports.approveFinalPayout = (0, https_1.onCall)({ cors: true }, async (request)
                         rejectionReason: 'Member exited the group via final payout.',
                         finalPayoutId: payoutId,
                         rejectedAt: admin.firestore.FieldValue.serverTimestamp(),
+                        memberName: resolvedMemberName,
+                        staffName: resolvedMemberName,
                     });
                 }
             });
