@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1136,7 +1137,9 @@ function SlipsTable({
                   return (
                     <TableRow key={slip.id} className="hover:bg-muted/30">
                       <TableCell className="px-4 py-3">
-                        <div className="font-semibold text-sm text-foreground">{getMemberName(slip.memberId, slip)}</div>
+                        <div className="font-semibold text-sm text-foreground">
+                          <MemberNameLink memberId={slip.memberId} name={getMemberName(slip.memberId, slip)} disabled={slip.status === 'paid_out'} />
+                        </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {isSelf && (
                             <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[8px] font-bold">

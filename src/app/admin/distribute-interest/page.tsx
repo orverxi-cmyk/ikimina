@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -904,7 +905,7 @@ export default function DistributeInterestPage() {
                               <div className="text-[10px] font-mono text-muted-foreground">{prop.id.slice(0, 12)}</div>
                             </TableCell>
                             <TableCell className="px-4 py-3 text-xs">
-                              <div className="font-semibold text-foreground">{prop.initiatedByName || prop.adminName || getMemberName(prop.initiatedBy || prop.adminId)}</div>
+                              <div className="font-semibold text-foreground"><MemberNameLink memberId={prop.initiatedBy || prop.adminId} name={prop.initiatedByName || prop.adminName || getMemberName(prop.initiatedBy || prop.adminId)} /></div>
                               {isSelf && (
                                 <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[8px] font-bold mt-0.5">
                                   Initiated by you

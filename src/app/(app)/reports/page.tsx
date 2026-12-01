@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -525,7 +526,7 @@ export default function ReportsPage() {
                     reportData.memberSummaries.map((m) => (
                       <TableRow key={m.id} className="hover:bg-muted/30 transition-colors">
                         <TableCell className="py-4 px-6">
-                          <div className="font-bold text-foreground">{m.name}</div>
+                          <div className="font-bold text-foreground"><MemberNameLink memberId={m.id} name={m.name} /></div>
                           <div className="text-[11px] text-muted-foreground">{m.email}</div>
                         </TableCell>
                         <TableCell className="text-right font-medium">

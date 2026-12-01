@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -724,7 +725,7 @@ export default function MembersPage() {
                   <TableRow key={member.id} className="hover:bg-muted/50 transition-colors">
                     <TableCell className="py-4 px-6">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm">{member.name}</span>
+                        <MemberNameLink memberId={member.id} name={member.name || 'Unknown'} className="font-bold text-sm" />
                         {member.deletionRequested && (
                           <Badge variant="outline" className="text-[9px] font-bold uppercase bg-amber-500/10 text-amber-700 border-amber-300">
                             Deletion Requested

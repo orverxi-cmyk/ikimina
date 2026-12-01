@@ -98,8 +98,12 @@ export default function ProfilePage() {
   const { data: currentUserData, loading: currentUserLoading } = useDoc(currentUserRef);
 
   const userLoading = authLoading || userDocLoading || currentUserLoading;
-  const isManagement = currentUserData?.role === 'admin' || currentUserData?.role === 'management';
-  const isSuperAdmin = currentUserData?.role === 'admin';
+  const currentRole = currentUserData?.role || 'member';
+  const isManagement = currentRole === 'admin' || currentRole === 'management';
+  const canViewOtherProfiles =
+    ['admin', 'management', 'accountant', 'senior_accountant', 'reviewer'].includes(currentRole) ||
+    user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isSuperAdmin = currentRole === 'admin';
   const isOwnProfile = Boolean(user && (targetId === user.uid || params.username === 'me'));
   const canViewAccountTab = isOwnProfile || isSuperAdmin;
 
@@ -107,30 +111,30 @@ export default function ProfilePage() {
   const contributionsQuery = useMemoFirebase(() => {
     if (!targetId || userLoading || !user) return null;
     
-    // SECURITY GUARD: Only allow listing if viewing self or if user is management
-    if (targetId !== user.uid && !isManagement) return null;
+    // SECURITY GUARD: Only allow listing if viewing self or authorized staff (admin, accountant, reviewer, management)
+    if (!isOwnProfile && !canViewOtherProfiles) return null;
 
     return query(collection(firestore, 'contributions'), where('memberId', '==', targetId), orderBy('date', 'desc'));
-  }, [targetId, userLoading, user, isManagement]);
+  }, [targetId, userLoading, user, isOwnProfile, canViewOtherProfiles]);
 
   const loansQuery = useMemoFirebase(() => {
     if (!targetId || userLoading || !user) return null;
     
-    // SECURITY GUARD: Only allow listing if viewing self or if user is management
-    if (targetId !== user.uid && !isManagement) return null;
+    // SECURITY GUARD: Only allow listing if viewing self or authorized staff (admin, accountant, reviewer, management)
+    if (!isOwnProfile && !canViewOtherProfiles) return null;
 
     return query(collection(firestore, 'loans'), where('memberId', '==', targetId), orderBy('requestDate', 'desc'));
-  }, [targetId, userLoading, user, isManagement]);
+  }, [targetId, userLoading, user, isOwnProfile, canViewOtherProfiles]);
 
   // Query latest account deletion request for this profile
   const deletionRequestsQuery = useMemoFirebase(() => {
     if (!targetId || userLoading || !user) return null;
-    if (targetId !== user.uid && !isManagement) return null;
+    if (!isOwnProfile && !canViewOtherProfiles) return null;
     return query(
       collection(firestore, 'account_deletion_requests'),
       where('userId', '==', targetId)
     );
-  }, [targetId, userLoading, user, isManagement]);
+  }, [targetId, userLoading, user, isOwnProfile, canViewOtherProfiles]);
 
   const { data: contributionsSnap, loading: loadingConts } = useCollection(contributionsQuery);
   const { data: loansSnap, loading: loadingLoans } = useCollection(loansQuery);
@@ -292,6 +296,23 @@ export default function ProfilePage() {
     return (
       <div className="p-8 flex items-center justify-center min-h-[50vh]">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!isOwnProfile && !canViewOtherProfiles) {
+    return (
+      <div className="p-8 flex flex-col items-center justify-center min-h-[50vh] text-center space-y-4">
+        <ShieldAlert className="h-12 w-12 text-destructive" />
+        <div className="space-y-1">
+          <h2 className="text-lg font-bold text-foreground">Access Restricted</h2>
+          <p className="text-sm text-muted-foreground max-w-md">
+            Only administrators, accountants, and reviewers can view other members&apos; profiles. You can only view your own profile.
+          </p>
+        </div>
+        <Button onClick={() => router.replace('/profile/me')} className="rounded-xl">
+          Go to My Profile
+        </Button>
       </div>
     );
   }

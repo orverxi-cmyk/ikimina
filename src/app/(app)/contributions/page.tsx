@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -521,7 +522,7 @@ export default function ContributionsPage() {
                     {pendingContributions.map((c: any) => (
                       <div key={c.id} className="p-4 border rounded-xl bg-muted/20 flex flex-col gap-2 hover:border-primary/30 transition-colors">
                         <div className="flex justify-between items-center">
-                          <span className="font-bold text-xs">{getMemberName(c.memberId)}</span>
+                          <MemberNameLink memberId={c.memberId} name={getMemberName(c.memberId)} className="font-bold text-xs" />
                           <span className="text-[10px] text-muted-foreground font-medium">{c.period}</span>
                         </div>
                         <div className="flex justify-between items-center">

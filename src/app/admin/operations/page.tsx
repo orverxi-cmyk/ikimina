@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -948,7 +949,7 @@ export default function ApprovedOperationsPage() {
                         </TableCell>
                         <TableCell className="px-4 py-3 text-xs font-bold">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span>{op.memberName}</span>
+                            <MemberNameLink memberId={op.memberId} name={op.memberName} disabled={op.isExited} />
                             {op.isExited && (
                               <Badge variant="outline" className="text-[9px] uppercase font-bold text-amber-700 dark:text-amber-400 border-amber-500/40 bg-amber-500/10 px-1.5 py-0 h-4">
                                 Exited

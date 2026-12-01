@@ -1,5 +1,6 @@
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1480,7 +1481,7 @@ export default function ApprovalsHubPage() {
                         return (
                           <TableRow key={slip.id} className="hover:bg-muted/30">
                             <TableCell className="px-4 py-3 font-bold text-sm">
-                              <div>{getMemberName(slip.memberId)}</div>
+                              <div><MemberNameLink memberId={slip.memberId} name={getMemberName(slip.memberId)} /></div>
                               {isSelf && (
                                 <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[8px] font-bold">
                                   Initiated by you
@@ -1556,7 +1557,7 @@ export default function ApprovalsHubPage() {
                       {awaitingMemberConfirmationLoans.map((loan: any) => (
                         <TableRow key={loan.id} className="hover:bg-muted/30">
                           <TableCell className="px-4 py-3 font-bold text-sm">
-                            <div>{getMemberName(loan.memberId)}</div>
+                            <div><MemberNameLink memberId={loan.memberId} name={getMemberName(loan.memberId)} /></div>
                             <div className="text-[10px] text-muted-foreground">{loan.enteredByName ? `Entered by: ${loan.enteredByName}` : 'Bulk import'}</div>
                           </TableCell>
                           <TableCell className="px-4 py-3 text-xs font-medium text-foreground">
@@ -1621,7 +1622,7 @@ export default function ApprovalsHubPage() {
                         return (
                           <TableRow key={loan.id} className="hover:bg-muted/30">
                             <TableCell className="px-4 py-3 font-bold text-sm">
-                              <div>{getMemberName(loan.memberId)}</div>
+                              <div><MemberNameLink memberId={loan.memberId} name={getMemberName(loan.memberId)} /></div>
                               <div className="flex items-center gap-1 mt-0.5 flex-wrap">
                                 {loan.isTopUp && <Badge variant="outline" className="text-[8px] font-bold border-emerald-500/30 text-emerald-700 bg-emerald-500/5">Top-Up</Badge>}
                                 <Badge variant="outline" className={`text-[8px] font-bold ${loan.exceedsRepaymentPeriod ? 'border-amber-500/50 text-amber-700 dark:text-amber-400 bg-amber-500/10' : 'border-border text-muted-foreground'}`}>
@@ -1697,7 +1698,7 @@ export default function ApprovalsHubPage() {
                         return (
                           <TableRow key={rep.id} className="hover:bg-muted/30">
                             <TableCell className="px-4 py-3 font-bold text-sm">
-                              <div>{getMemberName(rep.memberId)}</div>
+                              <div><MemberNameLink memberId={rep.memberId} name={getMemberName(rep.memberId)} /></div>
                             </TableCell>
                             <TableCell className="px-4 py-3 text-xs font-medium text-foreground">
                               {safeFormatDate(rep.date, 'MMM d, yyyy')}
@@ -1787,7 +1788,7 @@ export default function ApprovalsHubPage() {
                               <Badge variant="outline" className="text-[9px] uppercase font-bold">{exp.category || 'General'}</Badge>
                             </TableCell>
                             <TableCell className="px-4 py-3 text-xs">
-                              <div className="font-semibold">{exp.recordedByName || getMemberName(exp.recordedBy)}</div>
+                              <div className="font-semibold"><MemberNameLink memberId={exp.recordedBy} name={exp.recordedByName || getMemberName(exp.recordedBy)} /></div>
                               {isSelf && (
                                 <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[8px] font-bold">
                                   Initiated by you

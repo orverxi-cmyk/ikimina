@@ -1,6 +1,7 @@
 
 'use client';
 
+import { MemberNameLink } from '@/components/member-name-link';
 import { useState, useMemo, useEffect, Suspense } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -985,7 +986,7 @@ function LoansPageContent() {
                                <div className="p-2 bg-primary/10 rounded-full">
                                   <UserIcon className="h-4 w-4 text-primary" />
                                </div>
-                               <div className="font-bold text-sm">{getMemberName(loan.memberId)}</div>
+                               <div className="font-bold text-sm"><MemberNameLink memberId={loan.memberId} name={getMemberName(loan.memberId)} /></div>
                             </div>
                           </TableCell>
                           <TableCell className="text-sm font-medium text-muted-foreground truncate max-w-[150px]">
