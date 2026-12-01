@@ -245,12 +245,13 @@ export default function ApprovedOperationsPage() {
     // 4. Expenses
     (approvedExpensesSnap?.docs || []).forEach(d => {
       const data = d.data();
-      const recordedRes = resolveMember(data.recordedBy || data.createdBy, data.recordedByName);
+      const submitterId = data.lodgedBy || data.recordedBy || data.createdBy;
+      const recordedRes = resolveMember(submitterId, data.lodgedByName || data.recordedByName);
       ops.push({
         id: d.id,
         type: 'expense',
         typeLabel: 'Operating Expense',
-        memberId: data.recordedBy || data.createdBy,
+        memberId: submitterId,
         memberName: recordedRes.name,
         isExited: recordedRes.isExited,
         amount: Number(data.amount) || 0,

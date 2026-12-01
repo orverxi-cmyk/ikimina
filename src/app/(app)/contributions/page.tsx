@@ -283,9 +283,17 @@ export default function ContributionsPage() {
     }
   };
 
-  const getMemberName = (id: string) => {
+  const getMemberName = (id: string, slip?: any) => {
     if (id === user?.uid) return userData?.name || 'Me';
-    return members.find((m: any) => m.id === id)?.name || 'Unknown Member';
+    const found = members.find((m: any) => m.id === id)?.name;
+    if (found) return found;
+    if (slip?.staffName && typeof slip.staffName === 'string' && slip.staffName.trim()) {
+      return slip.staffName.trim();
+    }
+    if (slip?.memberName && typeof slip.memberName === 'string' && slip.memberName.trim()) {
+      return slip.memberName.trim();
+    }
+    return slip?.status === 'paid_out' ? 'Former Member' : 'Unknown Member';
   };
 
   const periods = [
@@ -323,7 +331,11 @@ export default function ContributionsPage() {
               <TableRow key={h.id} className="hover:bg-muted/30 transition-colors">
                 {isManagement && (
                   <TableCell className="font-bold px-4 py-3 whitespace-nowrap text-[12px]">
-                    {getMemberName(h.memberId)}
+                    <MemberNameLink
+                      memberId={h.memberId}
+                      name={getMemberName(h.memberId, h)}
+                      disabled={h.status === 'paid_out'}
+                    />
                   </TableCell>
                 )}
                 <TableCell className="font-semibold text-foreground px-4 sm:px-6 py-3.5 whitespace-nowrap text-sm">
