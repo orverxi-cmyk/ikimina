@@ -92,7 +92,7 @@ export const lodgeExpense = onCall({ cors: true }, async (request) => {
             category: expenseData.category,
             amount: numericAmount,
             receiptUrl: expenseData.receiptUrl,
-            status: 'pending'
+            status: 'pending_review'
         }
     });
 
@@ -260,28 +260,28 @@ export const approveExpense = onCall({ cors: true }, async (request) => {
     }
 
     const expenseRef = db.collection('expenses').doc(expenseId);
-    const expenseSnap = await expenseRef.get();
-
-    if (!expenseSnap.exists) {
-        throw new HttpsError('not-found', 'Expense record not found.');
-    }
-
-    const expense = expenseSnap.data()!;
-    if (expense.lodgedBy === callerId || expense.recordedBy === callerId || expense.createdBy === callerId) {
-        throw new HttpsError('permission-denied', 'Segregation of duties violation: You cannot approve an expense you initiated. Another administrator must approve it.');
-    }
-    if (expense.status !== 'pending_approval') {
-        throw new HttpsError('failed-precondition', `Cannot approve expense with status '${expense.status}'. It must be reviewed and endorsed by both Senior Accountant and Compliance Reviewer first.`);
-    }
-
     const approverName = userData?.name || userData?.email || 'Administrator';
 
-    await expenseRef.update({
-        status: 'approved',
-        approvedBy: callerId,
-        approvedByName: approverName,
-        approvedAt: admin.firestore.FieldValue.serverTimestamp(),
-        adminNotes: (adminNotes && typeof adminNotes === 'string') ? adminNotes.trim() : null
+    const expense = await db.runTransaction(async (tx) => {
+        const expenseSnap = await tx.get(expenseRef);
+        if (!expenseSnap.exists) {
+            throw new HttpsError('not-found', 'Expense record not found.');
+        }
+        const expData = expenseSnap.data()!;
+        if (expData.lodgedBy === callerId || expData.recordedBy === callerId || expData.createdBy === callerId) {
+            throw new HttpsError('permission-denied', 'Segregation of duties violation: You cannot approve an expense you initiated. Another administrator must approve it.');
+        }
+        if (expData.status !== 'pending_approval') {
+            throw new HttpsError('failed-precondition', `Cannot approve expense with status '${expData.status}'. It must be reviewed and endorsed by both Senior Accountant and Compliance Reviewer first.`);
+        }
+        tx.update(expenseRef, {
+            status: 'approved',
+            approvedBy: callerId,
+            approvedByName: approverName,
+            approvedAt: admin.firestore.FieldValue.serverTimestamp(),
+            adminNotes: (adminNotes && typeof adminNotes === 'string') ? adminNotes.trim() : null
+        });
+        return expData;
     });
 
     // Update real-time active cycle accrued interest after operating expense deduction
@@ -371,7 +371,7 @@ export const rejectExpense = onCall({ cors: true }, async (request) => {
     if (expense.lodgedBy === callerId || expense.recordedBy === callerId || expense.createdBy === callerId) {
         throw new HttpsError('permission-denied', 'Segregation of duties violation: You cannot reject an expense you initiated. Another administrator must reject it.');
     }
-    if (!['pending', 'pending_review', 'pending_approval', 'revision_requested'].includes(expense.status)) {
+    if (!['pending', 'pending_review', 'pending_reviewer', 'pending_approval', 'revision_requested'].includes(expense.status)) {
         throw new HttpsError('failed-precondition', `Cannot reject expense with status '${expense.status}'.`);
     }
 

@@ -42,13 +42,46 @@ async function deleteCollection(collectionPath: string, batchSize = 500): Promis
   return totalDeleted;
 }
 
-export async function GET() {
+async function requireSuperAdmin(request: NextRequest): Promise<NextResponse | null> {
+  const authHeader = request.headers.get('authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return NextResponse.json({ success: false, message: 'Unauthorized: Missing bearer token.' }, { status: 401 });
+  }
+
+  try {
+    const decoded = await admin.auth().verifyIdToken(match[1]);
+    const email = (decoded.email || '').toLowerCase();
+    const userSnap = await admin.firestore().collection('users').doc(decoded.uid).get();
+    const userData = userSnap.data();
+    const isAuthorized =
+      email === 'tharushyamagara@gmail.com' ||
+      decoded.admin === true ||
+      userData?.isSuperAdmin === true ||
+      userData?.role === 'admin';
+
+    if (!isAuthorized) {
+      return NextResponse.json({ success: false, message: 'Forbidden: Super Administrator authority required.' }, { status: 403 });
+    }
+    return null;
+  } catch {
+    return NextResponse.json({ success: false, message: 'Unauthorized: Invalid or expired token.' }, { status: 401 });
+  }
+}
+
+export async function GET(request: NextRequest) {
+  const authError = await requireSuperAdmin(request);
+  if (authError) return authError;
+
   const scriptPath = path.join(process.cwd(), 'scripts', 'wipe-audit-logs.js');
   const scriptExists = fs.existsSync(scriptPath);
   return NextResponse.json({ scriptExists });
 }
 
 export async function POST(request: NextRequest) {
+  const authError = await requireSuperAdmin(request);
+  if (authError) return authError;
+
   try {
     const body = await request.json();
     const action = body.action;

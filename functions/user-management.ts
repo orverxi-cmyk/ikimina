@@ -43,6 +43,7 @@ export const registerMember = onCall({ cors: true }, async (request) => {
             role: assignedRole,
             joinedAt: admin.firestore.FieldValue.serverTimestamp(),
             status: 'pending',
+            passwordSet: false,
             registeredBy: request.auth.uid,
             registeredByRole: callerRole || 'staff',
         });
@@ -123,13 +124,17 @@ export const bulkRegisterMembers = onCall({ cors: true }, async (request) => {
             chunk.forEach(m => {
                 const userRef = db.collection('users').doc();
                 const cleanEmail = (m.email || '').toLowerCase().trim();
+                const allowedBulkRole = request.auth?.token.email?.toLowerCase() === 'tharushyamagara@gmail.com'
+                    ? (['member', 'accountant', 'senior_accountant', 'reviewer', 'auditor', 'management', 'admin'].includes(m.role) ? m.role : 'member')
+                    : 'member';
                 batch.set(userRef, {
                     name: m.name,
                     email: cleanEmail,
                     phone: m.phone || '',
-                    role: m.role || 'member',
+                    role: allowedBulkRole,
                     joinedAt: admin.firestore.FieldValue.serverTimestamp(),
                     status: 'pending',
+                    passwordSet: false,
                 });
                 createdMembers.push({ id: userRef.id, name: m.name, email: cleanEmail });
             });
@@ -201,7 +206,7 @@ export const initiateBulkMembers = onCall({ cors: true }, async (request) => {
         name: (m.name || `${m.firstName || ''} ${m.surname || ''}`).trim() || 'Member',
         email: (m.email || '').toLowerCase().trim(),
         phone: m.phone || '',
-        role: m.role || 'member'
+        role: 'member' // Bulk staged enrollments default strictly to ordinary member role
     })).filter((m: any) => m.email);
 
     if (cleanMembers.length === 0) {
@@ -451,20 +456,32 @@ export const approveBulkMembers = onCall({ cors: true }, async (request) => {
     }
 
     if (decision === 'reject') {
-        await batchRef.update({
+        const rejectBatch = db.batch();
+        rejectBatch.update(batchRef, {
             status: 'rejected',
             rejectedBy: request.auth.uid,
             rejecterName: adminData?.name || adminData?.email || 'Administrator',
             rejectedAt: admin.firestore.FieldValue.serverTimestamp(),
             rejectionReason: approvalNotes?.trim() || 'Rejected by Administrator'
         });
-        await db.collection('audit_logs').add({
+
+        // Clean up newly staged pending users created by this rejected batch that have not been activated
+        const stagedUsersSnap = await db.collection('users').where('batchId', '==', batchId).get();
+        stagedUsersSnap.forEach(uDoc => {
+            const uData = uDoc.data();
+            if (uData.status === 'pending' && !uData.passwordSet) {
+                rejectBatch.delete(uDoc.ref);
+            }
+        });
+
+        rejectBatch.set(db.collection('audit_logs').doc(), {
             adminId: request.auth.uid,
             action: 'REJECT_BULK_MEMBERS',
             justification: approvalNotes?.trim() || 'Rejected bulk member registration batch',
             details: { batchId },
             timestamp: admin.firestore.FieldValue.serverTimestamp()
         });
+        await rejectBatch.commit();
         return { success: true, batchId, status: 'rejected' };
     }
 
@@ -542,12 +559,37 @@ export const updateUserRole = onCall({ cors: true }, async (request) => {
     }
 
     const { targetUserId, role, justification } = request.data;
+    const ALLOWED_ROLES = ['member', 'accountant', 'senior_accountant', 'reviewer', 'auditor', 'management', 'admin'];
+    if (!targetUserId || !role || !ALLOWED_ROLES.includes(role)) {
+        throw new HttpsError('invalid-argument', 'Valid targetUserId and recognized role are required.');
+    }
+    if (targetUserId === request.auth.uid && role !== 'admin') {
+        throw new HttpsError('failed-precondition', 'Administrators cannot demote their own active admin role.');
+    }
+
+    const targetSnap = await db.collection('users').doc(targetUserId).get();
+    if (!targetSnap.exists) {
+        throw new HttpsError('not-found', 'Target member profile not found.');
+    }
+    const previousRole = targetSnap.data()?.role;
+    if (previousRole === 'admin' && role !== 'admin') {
+        const adminsSnap = await db.collection('users').where('role', '==', 'admin').get();
+        if (adminsSnap.size <= 1) {
+            throw new HttpsError('failed-precondition', 'Cannot demote the last remaining administrator.');
+        }
+    }
 
     try {
         await db.collection('users').doc(targetUserId).update({ role });
         
-        // Sync role to Custom Claims for Firestore Security Rules efficiency
-        await admin.auth().setCustomUserClaims(targetUserId, { [role]: true });
+        // Sync role to Custom Claims if Firebase Auth user exists (pending profiles may not have an Auth UID yet)
+        try {
+            await admin.auth().setCustomUserClaims(targetUserId, { [role]: true });
+        } catch (claimErr: any) {
+            if (claimErr?.code !== 'auth/user-not-found') {
+                console.warn('Could not sync custom claims for user:', targetUserId, claimErr?.message);
+            }
+        }
 
         await db.collection('audit_logs').add({
             adminId: request.auth.uid,
@@ -749,6 +791,7 @@ export const activateMemberAccount = onCall({ cors: true }, async (request) => {
 
     const db = admin.firestore();
     const currentUid = request.auth.uid;
+    const callerEmail = (request.auth.token.email || '').trim().toLowerCase();
 
     try {
         if (memberDocId !== currentUid) {
@@ -759,13 +802,18 @@ export const activateMemberAccount = onCall({ cors: true }, async (request) => {
             }
 
             const oldData = oldDocSnap.data()!;
+            const docEmail = (oldData.email || '').trim().toLowerCase();
+            if (!callerEmail || !docEmail || callerEmail !== docEmail) {
+                throw new HttpsError('permission-denied', 'Email mismatch: you can only link a pre-registered profile matching your authenticated email.');
+            }
+
             const batch = db.batch();
 
             batch.set(db.collection('users').doc(currentUid), {
                 ...oldData,
-                email: (request.auth.token.email || oldData.email || '').toLowerCase(),
-                status: 'active',
-                activatedAt: admin.firestore.FieldValue.serverTimestamp()
+                email: docEmail,
+                status: oldData.status || 'pending',
+                authUid: currentUid
             }, { merge: true });
 
             batch.delete(oldDocRef);
@@ -778,15 +826,11 @@ export const activateMemberAccount = onCall({ cors: true }, async (request) => {
             loans.forEach(l => batch.update(l.ref, { memberId: currentUid }));
 
             await batch.commit();
-        } else {
-            await db.collection('users').doc(currentUid).update({
-                status: 'active',
-                activatedAt: admin.firestore.FieldValue.serverTimestamp()
-            });
         }
 
         return { success: true };
     } catch (error: any) {
+        if (error instanceof HttpsError) throw error;
         throw new HttpsError('internal', error.message);
     }
 });
@@ -1115,9 +1159,37 @@ export const rejectAccountDeletion = onCall({ cors: true }, async (request) => {
 });
 
 /**
+ * Minimal email recognition lookup for /login without exposing user directory listing to unauthenticated clients.
+ * Returns only existence and onboarding state for the queried email.
+ */
+export const checkMemberEmailStatus = onCall({ cors: true }, async (request) => {
+    const { email } = request.data || {};
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+        throw new HttpsError('invalid-argument', 'A valid email address is required.');
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const db = admin.firestore();
+    const q = await db.collection('users').where('email', '==', cleanEmail).limit(1).get();
+    if (q.empty) {
+        return { exists: false };
+    }
+
+    const memberDoc = q.docs[0];
+    const memberData = memberDoc.data();
+    return {
+        exists: true,
+        memberDocId: memberDoc.id,
+        name: memberData.name || null,
+        status: memberData.status || 'pending',
+        passwordSet: Boolean(memberData.passwordSet),
+    };
+});
+
+/**
  * Sets a member's initial password securely using the Firebase Admin SDK.
- * Links pre-registered member profiles with their Firebase Auth UID.
- * Membership remains in 'pending' status awaiting Administrator activation.
+ * Strictly restricted to staged/pending member profiles with passwordSet !== true and no existing Auth credentials.
+ * Links pre-registered member profiles with their new Firebase Auth UID.
  */
 export const setMemberInitialPassword = onCall({ cors: true }, async (request) => {
     const { email, password, memberDocId } = request.data || {};
@@ -1134,7 +1206,7 @@ export const setMemberInitialPassword = onCall({ cors: true }, async (request) =
 
     if (memberDocId) {
         const snap = await db.collection('users').doc(memberDocId).get();
-        if (snap.exists) {
+        if (snap.exists && (snap.data()?.email || '').trim().toLowerCase() === cleanEmail) {
             userDocRef = snap.ref;
             userData = snap.data();
         }
@@ -1149,16 +1221,19 @@ export const setMemberInitialPassword = onCall({ cors: true }, async (request) =
         userData = q.docs[0].data();
     }
 
+    // Enforce one-time initial password setup only on unconfigured pending profiles
+    if (userData.passwordSet === true || userData.status === 'active' || userData.status === 'suspended') {
+        throw new HttpsError('failed-precondition', 'A password is already configured for this account. Please sign in or use Forgot Password.');
+    }
+
     try {
-        // 2. Authoritatively create or update user in Firebase Auth
+        // 2. Refuse overwriting any pre-existing Firebase Auth credentials
         let authUser: admin.auth.UserRecord;
         try {
-            authUser = await admin.auth().getUserByEmail(cleanEmail);
-            await admin.auth().updateUser(authUser.uid, {
-                password,
-                displayName: userData.name || undefined
-            });
+            await admin.auth().getUserByEmail(cleanEmail);
+            throw new HttpsError('already-exists', 'An authentication account already exists for this email. Please sign in or use Forgot Password.');
         } catch (authErr: any) {
+            if (authErr instanceof HttpsError) throw authErr;
             if (authErr.code === 'auth/user-not-found') {
                 authUser = await admin.auth().createUser({
                     email: cleanEmail,

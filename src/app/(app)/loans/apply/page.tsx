@@ -168,42 +168,60 @@ function LoanApplyContent() {
     liquidityMetrics && (Number(liquidityMetrics.availableLendingPool) < minLoanAmount)
   );
 
-  // 4. Compute Personal Borrowing Power: configured percentage (e.g. 200%) of verified contributions
+  // 4. Compute Personal Borrowing Power: matches server-side equity + trust bonus calculation
+  const maxLoanAmount = Number(settings.maxLoanAmount) || 0;
   const personalBorrowingPower = useMemo(() => {
-    return Math.round((totalVerifiedContributions * maxLoanPercentage) / 100);
-  }, [totalVerifiedContributions, maxLoanPercentage]);
+    const percentageLimit = Math.round((totalVerifiedContributions * maxLoanPercentage) / 100);
+    const accruedInterest = Number(userData?.accruedInterest) || 0;
+    const equityLimit = Math.round(((totalVerifiedContributions + accruedInterest) * maxLoanPercentage) / 100);
+    const completedLoansCount = loans.filter((l: any) => l.status === 'completed').length;
+    const trustBonusLimit = (accruedInterest + (completedLoansCount * 10000)) * 2;
+    return Math.max(percentageLimit, equityLimit, trustBonusLimit);
+  }, [totalVerifiedContributions, maxLoanPercentage, userData?.accruedInterest, loans]);
   const borrowingPower = personalBorrowingPower;
 
-  // 5. Effective Max Limit: strictly capped by the cooperative's available lending pool
-  // "A member should not be able to lend money above the lending pool value"
+  // 5. Effective Max Limit: capped by cooperative available lending pool and policy maxLoanAmount
   const effectiveMaxLimit = useMemo(() => {
+    let limitVal = personalBorrowingPower;
     if (availableGroupPool !== null) {
-      return Math.min(personalBorrowingPower, Math.max(0, availableGroupPool));
+      limitVal = Math.min(limitVal, Math.max(0, availableGroupPool));
     }
-    return personalBorrowingPower;
-  }, [personalBorrowingPower, availableGroupPool]);
+    if (maxLoanAmount > 0) {
+      limitVal = Math.min(limitVal, maxLoanAmount);
+    }
+    return limitVal;
+  }, [personalBorrowingPower, availableGroupPool, maxLoanAmount]);
 
-  // 6. Loan status guards
-  const pendingLoan = useMemo(() => (loans.find((l: any) => l.status === 'requested') as any), [loans]);
+  // 6. Loan status guards (includes all in-flight pending/review states)
+  const pendingLoan = useMemo(
+    () => (loans.find((l: any) => ['requested', 'pending_reviewer', 'reviewed', 'pending_member_confirmation'].includes(l.status)) as any),
+    [loans]
+  );
   const activeLoan = useMemo(() => (loans.find((l: any) => l.status === 'approved' && (Number(l.balance) || 0) > 0) as any), [loans]);
 
-  // 7. Calculate repaid principal on active loan
+  // 7. Calculate repaid principal on active loan (net of any existing top-ups against it)
   const repaidPrincipal = useMemo(() => {
     if (!activeLoan) return 0;
     const loanRepaymentsTotal = verifiedRepayments
       .filter((r: any) => r.loanId === activeLoan.id)
       .reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0);
-    return Math.min(Number(activeLoan.amount) || 0, loanRepaymentsTotal);
-  }, [activeLoan, verifiedRepayments]);
+    const priorTopUpTotal = loans
+      .filter((l: any) => l.isTopUp && l.parentLoanId === activeLoan.id && ['requested', 'pending_reviewer', 'reviewed', 'approved', 'completed'].includes(l.status))
+      .reduce((sum: number, l: any) => sum + (Number(l.amount) || 0), 0);
+    return Math.max(0, Math.min(Number(activeLoan.amount) || 0, loanRepaymentsTotal) - priorTopUpTotal);
+  }, [activeLoan, verifiedRepayments, loans]);
 
-  // Effective Top-Up Cap: limited by repaid principal, personal borrowing power, and available lending pool
+  // Effective Top-Up Cap: limited by repaid principal, personal borrowing power, lending pool, and maxLoanAmount
   const maxTopUpLimit = useMemo(() => {
-    const personalCap = Math.min(repaidPrincipal, personalBorrowingPower);
+    let cap = Math.min(repaidPrincipal, personalBorrowingPower);
     if (availableGroupPool !== null) {
-      return Math.min(personalCap, Math.max(0, availableGroupPool));
+      cap = Math.min(cap, Math.max(0, availableGroupPool));
     }
-    return personalCap;
-  }, [repaidPrincipal, personalBorrowingPower, availableGroupPool]);
+    if (maxLoanAmount > 0) {
+      cap = Math.min(cap, maxLoanAmount);
+    }
+    return cap;
+  }, [repaidPrincipal, personalBorrowingPower, availableGroupPool, maxLoanAmount]);
 
   const isEligibleForTopUp = Boolean(
     activeLoan && repaidPrincipal >= minLoanAmount && maxTopUpLimit >= minLoanAmount && !pendingLoan && !isLendingPoolCeiled

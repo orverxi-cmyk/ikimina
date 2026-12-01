@@ -140,7 +140,7 @@ exports.getGroupLiquidityMetrics = (0, https_1.onCall)({ cors: true }, async (re
  * 6. No existing active or pending loans
  */
 exports.requestLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
     const db = admin.firestore();
@@ -150,10 +150,15 @@ exports.requestLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
     if (!loanAmount || loanAmount <= 0) {
         throw new https_1.HttpsError('invalid-argument', 'A valid loan amount greater than 0 is required.');
     }
-    // 1. Fetch system settings
+    // 1. Fetch system settings & borrower exit lock
+    const userSnap = await db.collection('users').doc(memberId).get();
+    if ((_a = userSnap.data()) === null || _a === void 0 ? void 0 : _a.finalPayoutPending) {
+        throw new https_1.HttpsError('failed-precondition', 'Cannot request a loan while a final exit payout is pending for your account.');
+    }
     const settingsSnap = await db.collection('settings').doc('financials').get();
     const settings = settingsSnap.data() || {};
     const minLoanAmount = Number(settings.minLoanAmount) || 5000;
+    const maxLoanAmount = Number(settings.maxLoanAmount) || 0;
     const maxLoanPercentage = Number(settings.maxLoanPercentage) || 200;
     const maxRepaymentPeriod = Number(settings.maxRepaymentPeriod) || 12;
     const requestedDurationMonths = Number(durationMonths) || 12;
@@ -163,6 +168,9 @@ exports.requestLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
     const exceedsRepaymentPeriod = requestedDurationMonths > maxRepaymentPeriod;
     if (loanAmount < minLoanAmount) {
         throw new https_1.HttpsError('failed-precondition', `Loan amount must be at least ${minLoanAmount}.`);
+    }
+    if (maxLoanAmount > 0 && loanAmount > maxLoanAmount) {
+        throw new https_1.HttpsError('failed-precondition', `Requested loan of ${loanAmount.toLocaleString()} ${settings.currency || 'RWF'} exceeds the maximum single-loan policy cap of ${maxLoanAmount.toLocaleString()} ${settings.currency || 'RWF'}.`);
     }
     // 2. Authoritative Institutional Liquidity & Lending Pool Ceiling Check
     const pool = await getInstitutionalLendingPool(db);
@@ -199,24 +207,35 @@ exports.requestLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
         repaysSnap.forEach(d => {
             totalVerifiedRepayments += Number(d.data().amount) || 0;
         });
-        // The maximum allowed top-up is bounded by the principal repaid on this loan so far
+        // Subtract any prior pending/approved top-ups issued against this same parent loan
+        const priorTopUpsSnap = await db.collection('loans')
+            .where('parentLoanId', '==', parentLoanId)
+            .get();
+        let priorTopUpTotal = 0;
+        priorTopUpsSnap.forEach(d => {
+            const t = d.data();
+            if (t.isTopUp && ['requested', 'pending_reviewer', 'reviewed', 'approved', 'completed'].includes(t.status)) {
+                priorTopUpTotal += Number(t.amount) || 0;
+            }
+        });
+        // The maximum allowed top-up is bounded by the principal repaid on this loan minus prior top-ups
         const originalPrincipal = Number(parentLoanData.amount) || 0;
-        availableRepaidPrincipal = Math.min(originalPrincipal, totalVerifiedRepayments);
+        availableRepaidPrincipal = Math.max(0, Math.min(originalPrincipal, totalVerifiedRepayments) - priorTopUpTotal);
         if (availableRepaidPrincipal <= 0) {
-            throw new https_1.HttpsError('failed-precondition', 'You have not repaid any principal on your active loan yet. Make verified repayments to unlock top-up capacity.');
+            throw new https_1.HttpsError('failed-precondition', 'You have not repaid any available principal on your active loan yet. Make verified repayments to unlock top-up capacity.');
         }
         if (loanAmount > availableRepaidPrincipal) {
             throw new https_1.HttpsError('failed-precondition', `Requested top-up amount (${loanAmount}) exceeds your available repaid principal of ${availableRepaidPrincipal}.`);
         }
     }
-    // 3. Check for active or pending loans
+    // 3. Check for active or pending loans across all in-flight review states
     const existingLoansSnap = await db.collection('loans')
         .where('memberId', '==', memberId)
         .get();
     for (const doc of existingLoansSnap.docs) {
         const l = doc.data();
-        if (l.status === 'requested') {
-            throw new https_1.HttpsError('already-exists', 'You already have a pending loan request under review. You can withdraw it if you want to change your request.');
+        if (['requested', 'pending_reviewer', 'reviewed', 'pending_member_confirmation'].includes(l.status)) {
+            throw new https_1.HttpsError('already-exists', 'You already have a pending loan request under review. Wait for a decision or withdraw it before submitting another.');
         }
         if (!isTopUp && l.status === 'approved' && (Number(l.balance) || 0) > 0) {
             throw new https_1.HttpsError('failed-precondition', 'You must fully repay your active loan before requesting a new one, or apply for a loan top-up on repaid principal.');
@@ -231,8 +250,7 @@ exports.requestLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
     contribsSnap.forEach(d => {
         totalVerifiedSavings += Number(d.data().amount) || 0;
     });
-    const userSnap = await db.collection('users').doc(memberId).get();
-    const accruedInterest = Number((_a = userSnap.data()) === null || _a === void 0 ? void 0 : _a.accruedInterest) || 0;
+    const accruedInterest = Number((_b = userSnap.data()) === null || _b === void 0 ? void 0 : _b.accruedInterest) || 0;
     const totalEquity = totalVerifiedSavings + accruedInterest;
     // Borrowing limit based on policy % of verified savings (e.g. 200%)
     const percentageLimit = Math.round((totalVerifiedSavings * maxLoanPercentage) / 100);
@@ -260,9 +278,9 @@ exports.requestLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
             throw new https_1.HttpsError('failed-precondition', `Requested repayment period of ${requestedDurationMonths} months exceeds the cooperative policy limit of ${maxRepaymentPeriod} months. Special management approval attachment is required to proceed.`);
         }
     }
-    const userRole = (_b = userSnap.data()) === null || _b === void 0 ? void 0 : _b.role;
+    const userRole = (_c = userSnap.data()) === null || _c === void 0 ? void 0 : _c.role;
     const isSeniorAcct = userRole === 'senior_accountant';
-    const applicantName = ((_c = userSnap.data()) === null || _c === void 0 ? void 0 : _c.name) || ((_d = userSnap.data()) === null || _d === void 0 ? void 0 : _d.email) || 'A member';
+    const applicantName = ((_d = userSnap.data()) === null || _d === void 0 ? void 0 : _d.name) || ((_e = userSnap.data()) === null || _e === void 0 ? void 0 : _e.email) || 'A member';
     // 5. Create loan application
     const loanRef = db.collection('loans').doc();
     await loanRef.set({
@@ -384,7 +402,7 @@ exports.withdrawLoanApplication = (0, https_1.onCall)({ cors: true }, async (req
  * Loads authoritative interest rate and terms from settings/financials.
  */
 exports.approveLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
-    var _a, _b;
+    var _a, _b, _c;
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
     const db = admin.firestore();
@@ -395,23 +413,43 @@ exports.approveLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
     }
     const { loanId, terms = {}, justification } = request.data;
     const { durationMonths: termsDurationMonths, startDate: startDateStr, checkUrl = '' } = terms;
+    const loanRef = db.collection('loans').doc(loanId);
+    let lockedForProcessing = false;
     try {
-        const loanRef = db.collection('loans').doc(loanId);
-        const loanSnap = await loanRef.get();
-        if (!loanSnap.exists)
-            throw new https_1.HttpsError('not-found', 'Loan record not found.');
-        const loanData = loanSnap.data();
-        if (loanData.status !== 'reviewed') {
-            throw new https_1.HttpsError('failed-precondition', `Loan must be reviewed by a reviewer before approval. Current status: ${loanData.status}`);
-        }
-        // Authoritatively check institutional lending pool capacity before approving
-        const pool = await getInstitutionalLendingPool(db);
-        if (pool.availableLendingPool < loanData.amount) {
-            throw new https_1.HttpsError('failed-precondition', `Cannot approve loan: Insufficient available lending pool. Available pool capacity is ${pool.availableLendingPool.toLocaleString()} ${pool.currency} based on the ${pool.maxLendingPoolPercentage}% ceiling of net assets (${pool.netTotalAssets.toLocaleString()} ${pool.currency}). Approving this ${loanData.amount.toLocaleString()} ${pool.currency} facility would over-allocate funds.`);
+        const loanData = await db.runTransaction(async (tx) => {
+            const loanSnap = await tx.get(loanRef);
+            if (!loanSnap.exists)
+                throw new https_1.HttpsError('not-found', 'Loan record not found.');
+            const data = loanSnap.data();
+            if (data.status !== 'reviewed') {
+                throw new https_1.HttpsError('failed-precondition', `Loan must be reviewed by a reviewer before approval. Current status: ${data.status}`);
+            }
+            tx.update(loanRef, { status: 'processing_approval' });
+            return data;
+        });
+        lockedForProcessing = true;
+        const borrowerSnap = await db.collection('users').doc(loanData.memberId).get();
+        if ((_a = borrowerSnap.data()) === null || _a === void 0 ? void 0 : _a.finalPayoutPending) {
+            await loanRef.update({ status: 'reviewed' });
+            lockedForProcessing = false;
+            throw new https_1.HttpsError('failed-precondition', 'Cannot approve loan: borrower has a pending final exit payout.');
         }
         // Authoritatively fetch policy settings from Firestore
         const settingsSnap = await db.collection('settings').doc('financials').get();
         const settings = settingsSnap.data() || {};
+        const maxLoanAmount = Number(settings.maxLoanAmount) || 0;
+        if (maxLoanAmount > 0 && Number(loanData.amount) > maxLoanAmount) {
+            await loanRef.update({ status: 'reviewed' });
+            lockedForProcessing = false;
+            throw new https_1.HttpsError('failed-precondition', `Cannot approve loan: amount (${Number(loanData.amount).toLocaleString()}) exceeds maximum loan ceiling (${maxLoanAmount.toLocaleString()}).`);
+        }
+        // Authoritatively check institutional lending pool capacity before approving
+        const pool = await getInstitutionalLendingPool(db);
+        if (pool.availableLendingPool < loanData.amount) {
+            await loanRef.update({ status: 'reviewed' });
+            lockedForProcessing = false;
+            throw new https_1.HttpsError('failed-precondition', `Cannot approve loan: Insufficient available lending pool. Available pool capacity is ${pool.availableLendingPool.toLocaleString()} ${pool.currency} based on the ${pool.maxLendingPoolPercentage}% ceiling of net assets (${pool.netTotalAssets.toLocaleString()} ${pool.currency}). Approving this ${loanData.amount.toLocaleString()} ${pool.currency} facility would over-allocate funds.`);
+        }
         const globalRate = loanData.isBulkLoan ? 0 : (settings.loanInterestRate !== undefined && settings.loanInterestRate !== null ? Number(settings.loanInterestRate) : 10);
         const penaltyRate = settings.penaltyRate !== undefined && settings.penaltyRate !== null ? Number(settings.penaltyRate) : 2;
         const interestType = settings.interestType || 'immediate';
@@ -428,8 +466,7 @@ exports.approveLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
         const netDisbursed = isImmediate ? Math.max(0, loanData.amount - interestAmount) : loanData.amount;
         const effectiveDuration = Number(termsDurationMonths) || Number(loanData.durationMonths) || 12;
         const schedule = (0, loan_schedules_1.calculateAmortizationSchedule)(loanData.amount, interestToAddToRepayment, effectiveDuration, startDate);
-        const borrowerSnap = await db.collection('users').doc(loanData.memberId).get();
-        const borrowerName = ((_a = borrowerSnap.data()) === null || _a === void 0 ? void 0 : _a.name) || ((_b = borrowerSnap.data()) === null || _b === void 0 ? void 0 : _b.email) || loanData.memberName || 'A member';
+        const borrowerName = ((_b = borrowerSnap.data()) === null || _b === void 0 ? void 0 : _b.name) || ((_c = borrowerSnap.data()) === null || _c === void 0 ? void 0 : _c.email) || loanData.memberName || 'A member';
         const batch = db.batch();
         batch.update(loanRef, {
             memberName: borrowerName,
@@ -466,6 +503,7 @@ exports.approveLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
             timestamp: admin.firestore.FieldValue.serverTimestamp()
         });
         await batch.commit();
+        lockedForProcessing = false;
         // Update real-time accrued interest across all members for this active cycle
         await (0, financial_management_1.recalculateActiveCycleAccruedInterest)(db);
         await (0, notification_service_1.createNotification)(db, {
@@ -489,6 +527,11 @@ exports.approveLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
         return { success: true };
     }
     catch (error) {
+        if (lockedForProcessing) {
+            await loanRef.update({ status: 'reviewed' }).catch(() => undefined);
+        }
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });
@@ -680,7 +723,7 @@ exports.rejectRepayment = (0, https_1.onCall)({ cors: true }, async (request) =>
  * Verifies a pending repayment and officially updates the loan balance.
  */
 exports.verifyRepayment = (0, https_1.onCall)({ cors: true }, async (request) => {
-    var _a, _b, _c;
+    var _a, _b;
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
     const db = admin.firestore();
@@ -691,83 +734,93 @@ exports.verifyRepayment = (0, https_1.onCall)({ cors: true }, async (request) =>
     const { repaymentId, justification } = request.data;
     try {
         const repayRef = db.collection('repayments').doc(repaymentId);
-        const repaySnap = await repayRef.get();
-        if (!repaySnap.exists || ((_c = repaySnap.data()) === null || _c === void 0 ? void 0 : _c.status) !== 'reviewed') {
-            throw new https_1.HttpsError('failed-precondition', 'Repayment not found, awaiting reviewer completion, or already processed.');
-        }
-        const repayData = repaySnap.data();
-        if (repayData.memberId === request.auth.uid && repayData.status !== 'reviewed') {
-            throw new https_1.HttpsError('failed-precondition', 'Self-repayment must be reviewed by Senior Accountant and Reviewer before approval.');
-        }
-        const loanRef = db.collection('loans').doc(repayData.loanId);
-        const loanSnap = await loanRef.get();
-        if (!loanSnap.exists)
-            throw new https_1.HttpsError('not-found', 'Associated loan not found.');
-        const loanData = loanSnap.data();
-        const newBalance = Math.max(0, (Number(loanData.balance) || 0) - Number(repayData.amount));
-        const batch = db.batch();
-        // Retrieve existing schedule or calculate if missing
-        let schedule = Array.isArray(loanData.amortization) && loanData.amortization.length > 0
-            ? JSON.parse(JSON.stringify(loanData.amortization))
-            : (0, loan_schedules_1.calculateAmortizationSchedule)(loanData.amount, loanData.interestType === 'afterward' ? (loanData.interestAmount || 0) : 0, Number(loanData.durationMonths) || 12, loanData.startDate ? (loanData.startDate.toDate ? loanData.startDate.toDate() : new Date(loanData.startDate)) : new Date());
-        // Sort installments sequentially
-        schedule.sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
-        let paymentToDistribute = Number(repayData.amount);
-        for (const inst of schedule) {
-            if (paymentToDistribute <= 0)
-                break;
-            const instTarget = Number(inst.amount) || 0;
-            const currentPaid = Number(inst.paidAmount) || (inst.status === 'paid' ? instTarget : 0);
-            const needed = Math.max(0, instTarget - currentPaid);
-            if (needed <= 0) {
-                inst.paidAmount = instTarget;
-                inst.remainingAmount = 0;
-                inst.status = 'paid';
-                continue;
+        const { repayData, loanData, newBalance } = await db.runTransaction(async (tx) => {
+            var _a;
+            const repaySnap = await tx.get(repayRef);
+            if (!repaySnap.exists || ((_a = repaySnap.data()) === null || _a === void 0 ? void 0 : _a.status) !== 'reviewed') {
+                throw new https_1.HttpsError('failed-precondition', 'Repayment not found, awaiting reviewer completion, or already processed.');
             }
-            if (paymentToDistribute >= needed) {
-                inst.paidAmount = instTarget;
-                inst.remainingAmount = 0;
-                inst.status = 'paid';
-                inst.paidAt = admin.firestore.Timestamp.now();
-                paymentToDistribute -= needed;
+            const rData = repaySnap.data();
+            if (rData.memberId === request.auth.uid && rData.status !== 'reviewed') {
+                throw new https_1.HttpsError('failed-precondition', 'Self-repayment must be reviewed by Senior Accountant and Reviewer before approval.');
             }
-            else {
-                const updatedPaid = currentPaid + paymentToDistribute;
-                inst.paidAmount = updatedPaid;
-                inst.remainingAmount = Math.max(0, instTarget - updatedPaid);
-                inst.status = 'partially_paid';
-                inst.lastPaymentAt = admin.firestore.Timestamp.now();
-                paymentToDistribute = 0;
+            const loanRef = db.collection('loans').doc(rData.loanId);
+            const loanSnap = await tx.get(loanRef);
+            if (!loanSnap.exists)
+                throw new https_1.HttpsError('not-found', 'Associated loan not found.');
+            const lData = loanSnap.data();
+            const currentBalance = Number(lData.balance) || 0;
+            if (lData.status !== 'approved' || currentBalance <= 0) {
+                throw new https_1.HttpsError('failed-precondition', 'Associated loan is already settled or not in active approved status.');
             }
-        }
-        // If entire loan balance is settled, mark all installments paid
-        if (newBalance <= 0) {
-            schedule = schedule.map((inst) => (Object.assign(Object.assign({}, inst), { paidAmount: Number(inst.amount) || 0, remainingAmount: 0, status: 'paid' })));
-        }
-        batch.update(repayRef, {
-            status: 'verified',
-            verifiedBy: request.auth.uid,
-            verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
-            verificationJustification: justification
+            const repayAmount = Number(rData.amount) || 0;
+            if (repayAmount <= 0 || repayAmount > currentBalance) {
+                throw new https_1.HttpsError('failed-precondition', `Repayment amount (${repayAmount.toLocaleString()}) exceeds the remaining loan balance (${currentBalance.toLocaleString()}). Reject this slip and ask the member to submit the exact balance.`);
+            }
+            const computedBalance = Math.max(0, currentBalance - repayAmount);
+            // Retrieve existing schedule or calculate if missing
+            let schedule = Array.isArray(lData.amortization) && lData.amortization.length > 0
+                ? JSON.parse(JSON.stringify(lData.amortization))
+                : (0, loan_schedules_1.calculateAmortizationSchedule)(lData.amount, lData.interestType === 'afterward' ? (lData.interestAmount || 0) : 0, Number(lData.durationMonths) || 12, lData.startDate ? (lData.startDate.toDate ? lData.startDate.toDate() : new Date(lData.startDate)) : new Date());
+            // Sort installments sequentially
+            schedule.sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
+            let paymentToDistribute = repayAmount;
+            for (const inst of schedule) {
+                if (paymentToDistribute <= 0)
+                    break;
+                const instTarget = Number(inst.amount) || 0;
+                const currentPaid = Number(inst.paidAmount) || (inst.status === 'paid' ? instTarget : 0);
+                const needed = Math.max(0, instTarget - currentPaid);
+                if (needed <= 0) {
+                    inst.paidAmount = instTarget;
+                    inst.remainingAmount = 0;
+                    inst.status = 'paid';
+                    continue;
+                }
+                if (paymentToDistribute >= needed) {
+                    inst.paidAmount = instTarget;
+                    inst.remainingAmount = 0;
+                    inst.status = 'paid';
+                    inst.paidAt = admin.firestore.Timestamp.now();
+                    paymentToDistribute -= needed;
+                }
+                else {
+                    const updatedPaid = currentPaid + paymentToDistribute;
+                    inst.paidAmount = updatedPaid;
+                    inst.remainingAmount = Math.max(0, instTarget - updatedPaid);
+                    inst.status = 'partially_paid';
+                    inst.lastPaymentAt = admin.firestore.Timestamp.now();
+                    paymentToDistribute = 0;
+                }
+            }
+            // If entire loan balance is settled, mark all installments paid
+            if (computedBalance <= 0) {
+                schedule = schedule.map((inst) => (Object.assign(Object.assign({}, inst), { paidAmount: Number(inst.amount) || 0, remainingAmount: 0, status: 'paid' })));
+            }
+            tx.update(repayRef, {
+                status: 'verified',
+                verifiedBy: request.auth.uid,
+                verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
+                verificationJustification: justification
+            });
+            tx.update(loanRef, {
+                balance: computedBalance,
+                lastPaymentAt: admin.firestore.FieldValue.serverTimestamp(),
+                status: computedBalance <= 0 ? 'completed' : 'approved',
+                amortization: schedule
+            });
+            // Sync with member's user document schedule
+            const userRef = db.collection('users').doc(lData.memberId);
+            tx.update(userRef, { amortizationSchedule: schedule });
+            tx.set(db.collection('audit_logs').doc(), {
+                adminId: request.auth.uid,
+                action: 'VERIFY_REPAYMENT',
+                justification,
+                details: { loanId: rData.loanId, repaymentId, amount: rData.amount, remainingBalance: computedBalance },
+                timestamp: admin.firestore.FieldValue.serverTimestamp()
+            });
+            return { repayData: rData, loanData: lData, newBalance: computedBalance };
         });
-        batch.update(loanRef, {
-            balance: newBalance,
-            lastPaymentAt: admin.firestore.FieldValue.serverTimestamp(),
-            status: newBalance <= 0 ? 'completed' : 'approved',
-            amortization: schedule
-        });
-        // Sync with member's user document schedule
-        const userRef = db.collection('users').doc(loanData.memberId);
-        batch.update(userRef, { amortizationSchedule: schedule });
-        batch.set(db.collection('audit_logs').doc(), {
-            adminId: request.auth.uid,
-            action: 'VERIFY_REPAYMENT',
-            justification,
-            details: { loanId: repayData.loanId, repaymentId, amount: repayData.amount, remainingBalance: newBalance },
-            timestamp: admin.firestore.FieldValue.serverTimestamp()
-        });
-        await batch.commit();
         // Update real-time accrued interest across all members for this active cycle
         await (0, financial_management_1.recalculateActiveCycleAccruedInterest)(db);
         await (0, notification_service_1.createNotification)(db, {
@@ -791,6 +844,8 @@ exports.verifyRepayment = (0, https_1.onCall)({ cors: true }, async (request) =>
         return { success: true };
     }
     catch (error) {
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });
@@ -839,6 +894,8 @@ exports.rejectLoan = (0, https_1.onCall)({ cors: true }, async (request) => {
         return { success: true };
     }
     catch (error) {
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });

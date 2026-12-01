@@ -84,14 +84,16 @@ export default function DashboardPage() {
       .filter((c: any) => c.status === 'verified')
       .reduce((acc, c: any) => acc + (c.amount || 0), 0);
     
-    const pendingContsCount = allConts.filter((c: any) => c.status === 'pending').length;
+    const pendingContsCount = allConts.filter((c: any) =>
+      ['pending', 'pending_review', 'pending_reviewer', 'reviewed'].includes(c.status)
+    ).length;
 
     const activeLoansBalance = loansSnap?.docs.reduce((acc, d) => {
       const data = d.data();
       return acc + (data.status === 'approved' ? (data.balance || 0) : 0);
     }, 0) || 0;
     
-    const availablePot = verifiedContsTotal - activeLoansBalance;
+    const availablePot = Math.max(0, verifiedContsTotal - activeLoansBalance);
 
     return { verifiedContsTotal, pendingContsCount, activeLoansBalance, availablePot, accruedInterest: userData?.accruedInterest || 0 };
   }, [contributionsSnap, loansSnap, isManagement, isLoading, loadingConts, loadingLoans, userData]);

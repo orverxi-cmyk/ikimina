@@ -50,12 +50,15 @@ function calculateAmortizationSchedule(principal, interestTotal, months, startDa
     const monthlyInstallment = Math.round(totalToPay / months);
     const schedule = [];
     for (let i = 1; i <= months; i++) {
+        const instAmount = i === months
+            ? Math.max(0, totalToPay - monthlyInstallment * (months - 1))
+            : monthlyInstallment;
         schedule.push({
             installmentNumber: i,
             dueDate: admin.firestore.Timestamp.fromDate((0, date_fns_1.addMonths)(startDate, i)),
-            amount: monthlyInstallment,
+            amount: instAmount,
             paidAmount: 0,
-            remainingAmount: monthlyInstallment,
+            remainingAmount: instAmount,
             status: 'pending'
         });
     }

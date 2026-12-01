@@ -34,12 +34,15 @@ export function generateAmortizationSchedule(
   const schedule: AmortizationEntry[] = [];
   
   for (let i = 1; i <= months; i++) {
+    const instAmount = i === months
+      ? Math.max(0, totalToPay - monthlyInstallment * (months - 1))
+      : monthlyInstallment;
     schedule.push({
       installmentNumber: i,
       dueDate: addMonths(startDate, i),
-      amount: monthlyInstallment,
+      amount: instAmount,
       paidAmount: 0,
-      remainingAmount: monthlyInstallment,
+      remainingAmount: instAmount,
       status: 'pending'
     });
   }

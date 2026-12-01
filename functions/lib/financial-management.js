@@ -89,12 +89,38 @@ async function getCumulativeProfitPoolSummary(db) {
  * When all net profit is distributed, member accrued interest becomes 0.
  */
 async function recalculateActiveCycleAccruedInterest(db) {
+    var _a;
     try {
         const { availableToDistribute: netCycleProfit } = await getCumulativeProfitPoolSummary(db);
-        // Fetch verified savings per member
+        // Identify prior distribution boundary for time-weighted RWF-days (matches computeTimeWeightedBreakdown)
+        const lastDistSnap = await db.collection('interest_distributions')
+            .orderBy('distributedAt', 'desc')
+            .limit(1)
+            .get();
+        let lastDistDate = null;
+        if (!lastDistSnap.empty) {
+            const rawDist = (_a = lastDistSnap.docs[0].data()) === null || _a === void 0 ? void 0 : _a.distributedAt;
+            if ((rawDist === null || rawDist === void 0 ? void 0 : rawDist.toDate) && typeof rawDist.toDate === 'function')
+                lastDistDate = rawDist.toDate();
+            else if (rawDist === null || rawDist === void 0 ? void 0 : rawDist.seconds)
+                lastDistDate = new Date(rawDist.seconds * 1000);
+            else if (rawDist) {
+                const d = new Date(rawDist);
+                if (!isNaN(d.getTime()))
+                    lastDistDate = d;
+            }
+        }
+        const MS_PER_DAY = 86400000;
+        const KIGALI_OFFSET_MS = 2 * 60 * 60 * 1000;
+        const getKigaliDayIndex = (date) => Math.floor((date.getTime() + KIGALI_OFFSET_MS) / MS_PER_DAY);
+        const nowDayIndex = getKigaliDayIndex(new Date());
+        const lastDistDayIndex = lastDistDate ? getKigaliDayIndex(lastDistDate) : null;
+        // Fetch verified savings per member (both raw and time-weighted)
         const contribsSnap = await db.collection('contributions').where('status', '==', 'verified').get();
         const memberSavingsMap = {};
+        const memberWeightedMap = {};
         let totalVerifiedSavings = 0;
+        let totalWeightedPool = 0;
         contribsSnap.forEach(doc => {
             const c = doc.data();
             const amt = Number(c.amount) || 0;
@@ -102,26 +128,56 @@ async function recalculateActiveCycleAccruedInterest(db) {
             if (amt > 0 && mId) {
                 memberSavingsMap[mId] = (memberSavingsMap[mId] || 0) + amt;
                 totalVerifiedSavings += amt;
+                const rawDate = c.verifiedAt || c.date || c.createdAt;
+                let cDate = null;
+                if ((rawDate === null || rawDate === void 0 ? void 0 : rawDate.toDate) && typeof rawDate.toDate === 'function')
+                    cDate = rawDate.toDate();
+                else if (rawDate === null || rawDate === void 0 ? void 0 : rawDate.seconds)
+                    cDate = new Date(rawDate.seconds * 1000);
+                else if (rawDate) {
+                    const parsed = new Date(rawDate);
+                    if (!isNaN(parsed.getTime()))
+                        cDate = parsed;
+                }
+                let daysActive = 0;
+                if (cDate) {
+                    let cDayIndex = getKigaliDayIndex(cDate);
+                    if (lastDistDayIndex !== null && cDayIndex < lastDistDayIndex) {
+                        cDayIndex = lastDistDayIndex;
+                    }
+                    daysActive = Math.max(0, nowDayIndex - cDayIndex);
+                }
+                const weighted = amt * daysActive;
+                memberWeightedMap[mId] = (memberWeightedMap[mId] || 0) + weighted;
+                totalWeightedPool += weighted;
             }
         });
-        // Update each active member's accruedInterest in Firestore
+        // Update each active member's accruedInterest in chunks of 400 (Firestore batch limit safety)
         const usersSnap = await db.collection('users').get();
-        const batch = db.batch();
-        usersSnap.forEach(userDoc => {
-            const uData = userDoc.data();
-            if (uData.status === 'deleted')
-                return;
-            const memberId = userDoc.id;
-            const memberSavings = memberSavingsMap[memberId] || 0;
-            let memberShare = 0;
-            if (netCycleProfit > 0 && totalVerifiedSavings > 0 && memberSavings > 0) {
-                memberShare = Math.floor(netCycleProfit * (memberSavings / totalVerifiedSavings));
+        const activeDocs = usersSnap.docs.filter(d => d.data().status !== 'deleted');
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < activeDocs.length; i += CHUNK_SIZE) {
+            const chunk = activeDocs.slice(i, i + CHUNK_SIZE);
+            const batch = db.batch();
+            for (const userDoc of chunk) {
+                const memberId = userDoc.id;
+                const memberSavings = memberSavingsMap[memberId] || 0;
+                const memberWeighted = memberWeightedMap[memberId] || 0;
+                let memberShare = 0;
+                if (netCycleProfit > 0) {
+                    if (totalWeightedPool > 0 && memberWeighted > 0) {
+                        memberShare = Math.floor(netCycleProfit * (memberWeighted / totalWeightedPool));
+                    }
+                    else if (totalWeightedPool === 0 && totalVerifiedSavings > 0 && memberSavings > 0) {
+                        memberShare = Math.floor(netCycleProfit * (memberSavings / totalVerifiedSavings));
+                    }
+                }
+                batch.update(userDoc.ref, {
+                    accruedInterest: memberShare
+                });
             }
-            batch.update(userDoc.ref, {
-                accruedInterest: memberShare
-            });
-        });
-        await batch.commit();
+            await batch.commit();
+        }
     }
     catch (err) {
         console.warn('Could not recalculate active cycle accrued interest:', err);
@@ -436,6 +492,8 @@ exports.allocateInterest = (0, https_1.onCall)({ cors: true }, async (request) =
         };
     }
     catch (error) {
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });
@@ -560,6 +618,8 @@ exports.initiateInterestDistribution = (0, https_1.onCall)({ cors: true }, async
         };
     }
     catch (error) {
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });
@@ -696,30 +756,46 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
         throw new https_1.HttpsError('invalid-argument', 'Distribution request ID is required.');
     }
     const reqRef = db.collection('interest_distribution_requests').doc(requestId);
-    const reqSnap = await reqRef.get();
-    if (!reqSnap.exists) {
-        throw new https_1.HttpsError('not-found', 'Interest distribution request not found.');
-    }
-    const reqData = reqSnap.data();
-    if (reqData.status !== 'pending_approval') {
-        throw new https_1.HttpsError('failed-precondition', `Cannot approve distribution request with status '${reqData.status}'. It must be reviewed and endorsed by both Senior Accountant and Compliance Reviewer first.`);
-    }
-    // SEGREGATION OF DUTIES (4-EYES / DUAL-CONTROL PRINCIPLE)
-    if (reqData.initiatedBy === approverUid) {
-        throw new https_1.HttpsError('permission-denied', 'Segregation of Duties Violation: You initiated this distribution proposal. A different Super Administrator must review and approve it.');
-    }
+    let lockedForProcessing = false;
     try {
-        const batch = db.batch();
+        const reqData = await db.runTransaction(async (tx) => {
+            const reqSnap = await tx.get(reqRef);
+            if (!reqSnap.exists) {
+                throw new https_1.HttpsError('not-found', 'Interest distribution request not found.');
+            }
+            const data = reqSnap.data();
+            if (data.status !== 'pending_approval') {
+                throw new https_1.HttpsError('failed-precondition', `Cannot approve distribution request with status '${data.status}'. It must be reviewed and endorsed by both Senior Accountant and Compliance Reviewer first.`);
+            }
+            // SEGREGATION OF DUTIES (4-EYES / DUAL-CONTROL PRINCIPLE)
+            if (data.initiatedBy === approverUid) {
+                throw new https_1.HttpsError('permission-denied', 'Segregation of Duties Violation: You initiated this distribution proposal. A different Super Administrator must review and approve it.');
+            }
+            tx.update(reqRef, { status: 'processing_approval' });
+            return data;
+        });
+        lockedForProcessing = true;
+        // Re-validate available undistributed profit at approval time to guard against stale snapshots
+        const { availableToDistribute, unsettledExpenseRefs } = await getCumulativeProfitPoolSummary(db);
+        const requestedAmount = Number(reqData.totalInterestToDistribute) || 0;
+        if (requestedAmount > availableToDistribute) {
+            await reqRef.update({ status: 'pending_approval' });
+            lockedForProcessing = false;
+            throw new https_1.HttpsError('failed-precondition', `Cannot approve distribution of ${requestedAmount.toLocaleString()}: current available undistributed pool is ${availableToDistribute.toLocaleString()}. Reject or withdraw this stale proposal.`);
+        }
         const distRef = db.collection('interest_distributions').doc();
         const currentPeriod = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
-        // Apply breakdown mutations
         const breakdown = reqData.breakdown || [];
+        // Build all mutations and commit in safe <= 400-operation Firestore batches
+        const ops = [];
         for (const item of breakdown) {
             const memberRef = db.collection('users').doc(item.memberId);
             if (item.payoutType === 'add_to_contribution') {
                 const contribRef = db.collection('contributions').doc();
-                batch.set(contribRef, {
+                ops.push((b) => b.set(contribRef, {
                     memberId: item.memberId,
+                    memberName: item.memberName || null,
+                    staffName: item.memberName || null,
                     amount: item.distributedShare,
                     period: currentPeriod,
                     date: admin.firestore.FieldValue.serverTimestamp(),
@@ -729,25 +805,24 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
                     verifiedBy: approverUid,
                     justification: `Interest profit capitalized into total savings (Distribution ${distRef.id})`,
                     type: 'interest_reinvestment'
-                });
+                }));
             }
             // Both savings reinvestment and cash payout settle the completed cycle to 0 accrued interest
-            batch.update(memberRef, {
+            ops.push((b) => b.update(memberRef, {
                 accruedInterest: 0
-            });
+            }));
         }
         // Settle approved operating expenses covered by this interest distribution
-        const approvedExpensesSnap = await db.collection('expenses').where('status', '==', 'approved').get();
-        approvedExpensesSnap.forEach(expDoc => {
-            batch.update(expDoc.ref, {
+        unsettledExpenseRefs.forEach(expRef => {
+            ops.push((b) => b.update(expRef, {
                 status: 'settled',
                 settledAt: admin.firestore.FieldValue.serverTimestamp(),
                 distributionId: distRef.id,
                 settledNotes: `Settled and covered by interest distribution ${distRef.id}`
-            });
+            }));
         });
         // Ledger Entry
-        batch.set(distRef, {
+        ops.push((b) => b.set(distRef, {
             distributedAt: admin.firestore.FieldValue.serverTimestamp(),
             adminId: approverUid,
             adminName: (approverData === null || approverData === void 0 ? void 0 : approverData.name) || (approverData === null || approverData === void 0 ? void 0 : approverData.email) || 'Admin',
@@ -758,8 +833,8 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
             totalPool: reqData.totalPool,
             totalRealizedInterest: reqData.totalRealizedInterest,
             previouslyDistributed: reqData.previouslyDistributed,
-            availableBeforeDistribution: reqData.availableBeforeDistribution,
-            availableAfterDistribution: (reqData.availableBeforeDistribution || 0) - (reqData.totalInterestToDistribute || 0),
+            availableBeforeDistribution: availableToDistribute,
+            availableAfterDistribution: availableToDistribute - requestedAmount,
             justification: reqData.justification,
             approvalNotes: approvalNotes ? String(approvalNotes).trim() : 'Approved and committed to official ledger',
             recipientsCount: reqData.recipientsCount,
@@ -768,9 +843,9 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
             totalCapitalizedToContributions: reqData.totalCapitalizedToContributions,
             totalCashPayout: reqData.totalCashPayout,
             breakdown: reqData.breakdown
-        });
+        }));
         // Update Request Doc
-        batch.update(reqRef, {
+        ops.push((b) => b.update(reqRef, {
             status: 'approved',
             distributionId: distRef.id,
             approvedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -778,10 +853,10 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
             approvedByName: (approverData === null || approverData === void 0 ? void 0 : approverData.name) || (approverData === null || approverData === void 0 ? void 0 : approverData.email) || 'Admin',
             approvedByEmail: (approverData === null || approverData === void 0 ? void 0 : approverData.email) || request.auth.token.email || '',
             approvalNotes: approvalNotes ? String(approvalNotes).trim() : 'Approved and committed to ledger'
-        });
+        }));
         // Audit Log
         const logRef = db.collection('audit_logs').doc();
-        batch.set(logRef, {
+        ops.push((b) => b.set(logRef, {
             adminId: approverUid,
             action: 'ALLOCATE_INTEREST',
             justification: reqData.justification,
@@ -800,18 +875,24 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
                 approvalNotes: approvalNotes || ''
             },
             timestamp: admin.firestore.FieldValue.serverTimestamp()
-        });
+        }));
         // Close payout campaign in settings if open
         const settingsRef = db.collection('settings').doc('financials');
-        batch.set(settingsRef, {
+        ops.push((b) => b.set(settingsRef, {
             payoutCampaign: {
                 status: 'closed',
                 closedAt: admin.firestore.FieldValue.serverTimestamp(),
                 lastDistributionId: distRef.id,
                 lastDistributionAmount: reqData.totalInterestToDistribute
             }
-        }, { merge: true });
-        await batch.commit();
+        }, { merge: true }));
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+            const batch = db.batch();
+            ops.slice(i, i + CHUNK_SIZE).forEach(applyOp => applyOp(batch));
+            await batch.commit();
+        }
+        lockedForProcessing = false;
         await (0, notification_service_1.createNotification)(db, {
             recipientRole: 'admin',
             title: 'Interest Distribution Ratified',
@@ -845,6 +926,11 @@ exports.approveInterestDistribution = (0, https_1.onCall)({ cors: true }, async 
         };
     }
     catch (error) {
+        if (lockedForProcessing) {
+            await reqRef.update({ status: 'pending_approval' }).catch(() => undefined);
+        }
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });
@@ -870,7 +956,7 @@ exports.rejectInterestDistribution = (0, https_1.onCall)({ cors: true }, async (
     if (!reqSnap.exists)
         throw new https_1.HttpsError('not-found', 'Request not found.');
     const reqData = reqSnap.data();
-    if (reqData.status !== 'pending') {
+    if (!['pending', 'pending_review', 'pending_reviewer', 'pending_approval', 'revision_requested'].includes(reqData.status)) {
         throw new https_1.HttpsError('failed-precondition', `Request has already been ${reqData.status}.`);
     }
     if (reqData.initiatedBy === callerUid) {
@@ -1028,6 +1114,8 @@ exports.updateFinancialSettings = (0, https_1.onCall)({ cors: true }, async (req
         return { success: true };
     }
     catch (error) {
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });
@@ -1202,6 +1290,8 @@ exports.resetFinancialData = (0, https_1.onCall)({ cors: true }, async (request)
         };
     }
     catch (error) {
+        if (error instanceof https_1.HttpsError)
+            throw error;
         throw new https_1.HttpsError('internal', error.message);
     }
 });

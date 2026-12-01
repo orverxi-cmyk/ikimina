@@ -1365,6 +1365,26 @@ export async function testEmailSettingsAction(data: {
 }
 
 /**
+ * Checks whether an email corresponds to a staged/registered profile and returns minimal onboarding state.
+ */
+export async function checkMemberEmailStatusAction(email: string) {
+  const functions = getFinanceFunctions();
+  const fn = httpsCallable(functions, 'checkMemberEmailStatus');
+  try {
+    const result = await fn({ email });
+    return result.data as {
+      exists: boolean;
+      memberDocId?: string;
+      name?: string | null;
+      status?: string;
+      passwordSet?: boolean;
+    };
+  } catch (error: any) {
+    throw formatFinanceActionError(error, 'Failed to check account status');
+  }
+}
+
+/**
  * Configures a member's initial password securely using Firebase Admin SDK.
  * Links pre-registered profiles to Firebase Auth without requiring email links.
  */

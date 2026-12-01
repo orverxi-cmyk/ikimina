@@ -257,13 +257,22 @@ export default function AdminSettingsPage() {
   }, [isAdmin]);
 
   useEffect(() => {
-    if (isSuperAdmin) {
-      fetch('/api/admin/audit-logs-cleanup')
-        .then(res => res.json())
-        .then(data => setWipeScriptExists(data.scriptExists))
+    if (isSuperAdmin && user) {
+      user.getIdToken()
+        .then(token =>
+          fetch('/api/admin/audit-logs-cleanup', {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        )
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (data && typeof data.scriptExists === 'boolean') {
+            setWipeScriptExists(data.scriptExists);
+          }
+        })
         .catch(() => {});
     }
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, user]);
 
   const handleApplyPreset = (preset: 'gmail' | 'sendgrid' | 'brevo' | 'resend') => {
     if (preset === 'gmail') {
@@ -545,15 +554,19 @@ export default function AdminSettingsPage() {
   };
 
   const handleWipeAuditLogs = async () => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || !user) return;
     if (!window.confirm("Are you sure you want to completely wipe all audit log records? This cannot be undone.")) {
       return;
     }
     setIsWipingLogs(true);
     try {
+      const token = await user.getIdToken();
       const res = await fetch('/api/admin/audit-logs-cleanup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ action: 'wipe' }),
       });
       const data = await res.json();
@@ -567,15 +580,19 @@ export default function AdminSettingsPage() {
   };
 
   const handleDeleteWipeScript = async () => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || !user) return;
     if (!window.confirm("Are you sure you want to permanently delete the wipe script from the server?")) {
       return;
     }
     setIsDeletingScript(true);
     try {
+      const token = await user.getIdToken();
       const res = await fetch('/api/admin/audit-logs-cleanup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ action: 'delete-script' }),
       });
       const data = await res.json();

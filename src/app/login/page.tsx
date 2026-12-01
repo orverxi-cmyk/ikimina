@@ -20,6 +20,7 @@ import { useAuth, useFirestore } from '@/firebase/provider';
 import { useUser } from '@/firebase/auth/use-user';
 import { useSettings } from '@/context/settings-context';
 import { 
+  checkMemberEmailStatusAction,
   setMemberInitialPasswordAction,
   registerMemberSelfAction
 } from '@/lib/finance-client';
@@ -127,14 +128,9 @@ export default function LoginPage() {
     setIsLoading(true);
     const normalizedEmail = emailToCheck;
     try {
-      const q = query(
-        collection(firestore, 'users'), 
-        where('email', '==', normalizedEmail), 
-        limit(1)
-      );
-      const querySnapshot = await getDocs(q);
+      const lookup = await checkMemberEmailStatusAction(normalizedEmail);
 
-      if (querySnapshot.empty) {
+      if (!lookup.exists) {
         toast({ 
           variant: "destructive",
           title: "Account Not Found", 
@@ -143,18 +139,16 @@ export default function LoginPage() {
         return;
       }
 
-      const memberDoc = querySnapshot.docs[0];
-      const memberData = memberDoc.data();
-      setMemberDocId(memberDoc.id);
+      if (lookup.memberDocId) setMemberDocId(lookup.memberDocId);
       setEmail(normalizedEmail);
-      if (memberData.name) {
-        setExistingMemberName(memberData.name);
+      if (lookup.name) {
+        setExistingMemberName(lookup.name);
       }
 
-      if (memberData.status === 'active') {
+      if (lookup.status === 'active') {
         setStep('password');
       } else {
-        if (!memberData.passwordSet) {
+        if (!lookup.passwordSet) {
           setStep('set-password');
           toast({ 
             title: "Welcome!", 

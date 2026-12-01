@@ -21,12 +21,18 @@ service cloud.firestore {
     }
 
     // Member profiles: Users can update non-financial fields (photoURL, phone, name) on their own profile.
-    // Sensitive fields (role, status, accruedInterest) are strictly protected.
+    // Sensitive fields (role, status, accruedInterest, privilege & ledger metadata) are strictly protected.
     match /users/{userId} {
-      allow read: if isSignedIn() || userId == request.auth.uid;
-      allow list: if (request.query.limit <= 1) || isSignedIn();
+      allow read: if isSignedIn();
+      allow list: if isSignedIn();
       allow update: if isSignedIn() && request.auth.uid == userId && 
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'accruedInterest', 'email', 'joinedAt']);
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'role', 'status', 'accruedInterest', 'email', 'joinedAt',
+          'isSuperAdmin', 'passwordSet', 'passwordSetAt', 'totalContributed',
+          'amortizationSchedule', 'finalPayoutPending', 'finalPayoutId',
+          'deletionRequested', 'deletionRequestId', 'authUid',
+          'registeredBy', 'registeredByRole', 'batchId', 'batchApproved'
+        ]);
       allow write: if false; // All other mutations managed via Cloud Functions
     }
 
@@ -38,13 +44,13 @@ service cloud.firestore {
 
     // Contribution upload batches (Three-tier migration & payroll batches)
     match /contribution_batches/{batchId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if false; // Managed exclusively via Cloud Functions
     }
 
     // Member registration batches (bulk member onboarding - Three-tier governance)
     match /member_registration_batches/{batchId} {
-      allow read: if isSignedIn() && isStaff();
+      allow read: if isStaff();
       allow write: if false; // Managed exclusively via Cloud Functions
     }
 
@@ -62,7 +68,7 @@ service cloud.firestore {
 
     // Audit logs: Strictly immutable and created exclusively by Cloud Functions
     match /audit_logs/{logId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if false;
     }
 
@@ -75,19 +81,19 @@ service cloud.firestore {
 
     // Ledger entries: Strictly immutable and server-controlled
     match /interest_distributions/{distId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if false;
     }
 
-    // Interest distribution proposals: Managed via Cloud Functions, readable by signed-in users
+    // Interest distribution proposals: Managed via Cloud Functions
     match /interest_distribution_requests/{requestId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if false;
     }
 
     // Operating expenses: Managed exclusively via Cloud Functions
     match /expenses/{expenseId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff();
       allow write: if false;
     }
 
@@ -97,15 +103,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Account deletion requests: Managed via Cloud Functions with client fallback, readable by signed-in users
+    // Account deletion requests: Managed via Cloud Functions, readable by owner or staff
     match /account_deletion_requests/{requestId} {
-      allow read: if isSignedIn();
+      allow read: if isStaff() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'pending';
-      allow update: if isSignedIn() && (
-        (resource.data.userId == request.auth.uid && request.resource.data.status == 'cancelled') ||
-        isStaff()
-      );
-      allow delete: if isStaff();
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.status == 'cancelled';
+      allow delete: if false;
     }
 
     // Notifications: Server-managed alerts for members and administrative staff.

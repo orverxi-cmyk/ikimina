@@ -149,7 +149,9 @@ export default function ReportsPage() {
       end: endOfYear(new Date(filterYear, 0, 1))
     };
 
-    const totalContributed = contributions.reduce((acc, curr: any) => acc + (Number(curr.amount) || 0), 0);
+    const totalContributed = contributions
+      .filter((c: any) => c.status === 'verified')
+      .reduce((acc, curr: any) => acc + (Number(curr.amount) || 0), 0);
     
     // Lifetime realized group interest across approved and completed loans
     const lifetimeRealizedInterest = loans.reduce((acc, loan: any) => {
@@ -219,7 +221,7 @@ export default function ReportsPage() {
     // Calculate individual member standings
     const memberSummaries = members.map((m: any) => {
       const memberContributions = contributions
-        .filter((c: any) => c.memberId === m.id)
+        .filter((c: any) => c.memberId === m.id && c.status === 'verified')
         .reduce((acc, curr: any) => acc + (Number(curr.amount) || 0), 0);
       
       const debt = loans
@@ -252,7 +254,7 @@ export default function ReportsPage() {
       outstandingLoansBalance: loanStats.outstandingBalance,
       activeLoansCount: loanStats.activeCount,
       completedLoansCount: loanStats.completedCount,
-      netPotValue: totalContributed + filteredInterestIn - filteredInterestOut,
+      netPotValue: Math.max(0, totalContributed + availableUndistributedInterest),
       memberSummaries
     };
   }, [members, contributions, loans, auditLogs, expenses, periodFilter]);

@@ -2,6 +2,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import * as admin from 'firebase-admin';
 import { createNotification, notifyRoles } from './notification-service';
+import { recalculateActiveCycleAccruedInterest } from './financial-management';
 
 /**
  * Submits a regular member contribution for management verification.
@@ -29,6 +30,9 @@ export const submitContribution = onCall({ cors: true }, async (request) => {
         const db = admin.firestore();
         const userSnap = await db.collection('users').doc(request.auth.uid).get();
         const userData = userSnap.data();
+        if (userData?.finalPayoutPending) {
+            throw new HttpsError('failed-precondition', 'Cannot submit new contributions while a final exit payout is pending for your account.');
+        }
         const userRole = userData?.role;
         const isSeniorAcct = userRole === 'senior_accountant';
         const memberName = userData?.name || userData?.displayName || userData?.email || 'A member';
@@ -97,6 +101,9 @@ export const recordContribution = onCall({ cors: true }, async (request) => {
 
         const targetUserSnap = await db.collection('users').doc(memberId).get();
         const targetUserData = targetUserSnap.data();
+        if (targetUserData?.finalPayoutPending) {
+            throw new HttpsError('failed-precondition', 'Cannot record contributions for a member with a pending final exit payout.');
+        }
         const targetMemberName = targetUserData?.name || targetUserData?.displayName || targetUserData?.email || 'Unknown Member';
 
         batch.set(contributionRef, {
@@ -696,45 +703,49 @@ export const approveContributionBatch = onCall({ cors: true }, async (request) =
     }
 
     const batchRef = db.collection('contribution_batches').doc(batchId);
-    const batchSnap = await batchRef.get();
-
-    if (!batchSnap.exists) {
-        throw new HttpsError('not-found', `Contribution batch ${batchId} was not found.`);
-    }
-
-    const batchData = batchSnap.data()!;
-    if (batchData.initiatedBy === request.auth.uid) {
-        throw new HttpsError('permission-denied', 'Segregation of duties violation: The initiator of a batch cannot approve it. Another Super Administrator must approve and commit it.');
-    }
-    if (batchData.status !== 'pending_approval') {
-        throw new HttpsError('failed-precondition', `Cannot approve batch with status '${batchData.status}'. Must be 'pending_approval'.`);
-    }
+    const batchData = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(batchRef);
+        if (!snap.exists) {
+            throw new HttpsError('not-found', `Contribution batch ${batchId} was not found.`);
+        }
+        const data = snap.data()!;
+        if (data.initiatedBy === request.auth!.uid) {
+            throw new HttpsError('permission-denied', 'Segregation of duties violation: The initiator of a batch cannot approve it. Another Super Administrator must approve and commit it.');
+        }
+        if (data.status !== 'pending_approval') {
+            throw new HttpsError('failed-precondition', `Cannot approve batch with status '${data.status}'. Must be 'pending_approval'.`);
+        }
+        if (decision === 'reject') {
+            const rejectAuditEvent = {
+                action: 'ADMIN_REJECTED',
+                performedBy: request.auth!.uid,
+                performerName: callerData?.name || callerData?.email || 'Super Admin',
+                performerRole: callerRole,
+                timestamp: new Date().toISOString(),
+                notes: approvalNotes.trim()
+            };
+            tx.update(batchRef, {
+                status: 'rejected',
+                approvedBy: request.auth!.uid,
+                approverName: callerData?.name || callerData?.email || 'Super Admin',
+                approvedAt: admin.firestore.FieldValue.serverTimestamp(),
+                approvalNotes: approvalNotes.trim(),
+                auditTrail: admin.firestore.FieldValue.arrayUnion(rejectAuditEvent)
+            });
+        } else {
+            tx.update(batchRef, { status: 'processing' });
+        }
+        return data;
+    });
 
     if (decision === 'reject') {
-        const rejectAuditEvent = {
-            action: 'ADMIN_REJECTED',
-            performedBy: request.auth.uid,
-            performerName: callerData?.name || callerData?.email || 'Super Admin',
-            performerRole: callerRole,
-            timestamp: new Date().toISOString(),
-            notes: approvalNotes.trim()
-        };
-
-        await batchRef.update({
-            status: 'rejected',
-            approvedBy: request.auth.uid,
-            approverName: callerData?.name || callerData?.email || 'Super Admin',
-            approvedAt: admin.firestore.FieldValue.serverTimestamp(),
-            approvalNotes: approvalNotes.trim(),
-            auditTrail: admin.firestore.FieldValue.arrayUnion(rejectAuditEvent)
-        });
-
         return { success: true, batchId, status: 'rejected' };
     }
 
     // Decision is 'approve' -> Commit all staged items to official contributions collection
     const items = batchData.items || [];
     if (items.length === 0) {
+        await batchRef.update({ status: 'pending_approval' });
         throw new HttpsError('invalid-argument', 'Batch contains no items to commit.');
     }
 
@@ -856,8 +867,8 @@ export const bulkReviewContributionBatches = onCall({ cors: true }, async (reque
     const callerData = callerSnap.data();
     const callerRole = callerData?.role;
 
-    if (callerRole !== 'reviewer' && callerRole !== 'management' && callerRole !== 'admin') {
-        throw new HttpsError('permission-denied', 'Only authorized Reviewers or Administrators can review contribution batches.');
+    if (callerRole !== 'reviewer' && callerRole !== 'senior_accountant' && callerRole !== 'management') {
+        throw new HttpsError('permission-denied', 'Only designated Reviewers or Senior Accountants can review contribution batches.');
     }
 
     const { batchIds, decision, reviewNotes } = request.data || {};
@@ -874,18 +885,19 @@ export const bulkReviewContributionBatches = onCall({ cors: true }, async (reque
         throw new HttpsError('invalid-argument', 'Review notes are required.');
     }
 
+    const isSeniorAcct = callerRole === 'senior_accountant';
     let nextStatus: string;
     let actionName: string;
 
     if (decision === 'endorse') {
-        nextStatus = 'pending_approval';
-        actionName = 'BULK_REVIEW_ENDORSED';
+        nextStatus = isSeniorAcct ? 'pending_reviewer' : 'pending_approval';
+        actionName = isSeniorAcct ? 'SENIOR_ACCOUNTANT_BULK_REVIEW_ENDORSED' : 'BULK_REVIEW_ENDORSED';
     } else if (decision === 'request_changes') {
         nextStatus = 'revision_requested';
-        actionName = 'BULK_REVIEW_REVISION_REQUESTED';
+        actionName = isSeniorAcct ? 'SENIOR_ACCOUNTANT_BULK_REVIEW_REVISION_REQUESTED' : 'BULK_REVIEW_REVISION_REQUESTED';
     } else {
         nextStatus = 'rejected';
-        actionName = 'BULK_REVIEW_REJECTED';
+        actionName = isSeniorAcct ? 'SENIOR_ACCOUNTANT_BULK_REVIEW_REJECTED' : 'BULK_REVIEW_REJECTED';
     }
 
     const newAuditEvent = {
@@ -914,18 +926,36 @@ export const bulkReviewContributionBatches = onCall({ cors: true }, async (reque
                 errors.push(`Batch ${batchId}: Cannot review your own initiated batch (Segregation of duties).`);
                 continue;
             }
-            if (batchData.status !== 'pending_review' && batchData.status !== 'revision_requested') {
-                errors.push(`Batch ${batchId} is in status '${batchData.status}', not pending review.`);
-                continue;
+            if (isSeniorAcct) {
+                if (batchData.status !== 'pending_review' && batchData.status !== 'revision_requested') {
+                    errors.push(`Batch ${batchId} is in status '${batchData.status}', not pending senior review.`);
+                    continue;
+                }
+            } else {
+                if (batchData.status !== 'pending_reviewer' && !batchData.seniorReviewed) {
+                    errors.push(`Batch ${batchId} must be endorsed by Senior Accountant before compliance review.`);
+                    continue;
+                }
             }
 
             await batchRef.update({
                 status: nextStatus,
-                reviewedBy: request.auth.uid,
-                reviewerName: callerData?.name || callerData?.email || 'Reviewer',
-                reviewerRole: callerRole,
-                reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
-                reviewNotes: reviewNotes.trim(),
+                ...(isSeniorAcct
+                    ? {
+                        seniorReviewed: true,
+                        seniorReviewedBy: request.auth.uid,
+                        seniorReviewedByName: callerData?.name || callerData?.email || 'Senior Accountant',
+                        seniorReviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+                        seniorReviewNotes: reviewNotes.trim(),
+                    }
+                    : {
+                        complianceReviewed: true,
+                        reviewedBy: request.auth.uid,
+                        reviewerName: callerData?.name || callerData?.email || 'Reviewer',
+                        reviewerRole: callerRole,
+                        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+                        reviewNotes: reviewNotes.trim(),
+                    }),
                 auditTrail: admin.firestore.FieldValue.arrayUnion(newAuditEvent)
             });
 
@@ -997,42 +1027,42 @@ export const bulkApproveContributionBatches = onCall({ cors: true }, async (requ
     for (const batchId of batchIds) {
         try {
             const batchRef = db.collection('contribution_batches').doc(batchId);
-            const batchSnap = await batchRef.get();
-
-            if (!batchSnap.exists) {
-                errors.push(`Batch ${batchId} not found.`);
-                continue;
-            }
-
-            const batchData = batchSnap.data()!;
-            if (batchData.initiatedBy === request.auth.uid) {
-                errors.push(`Batch ${batchId}: Cannot approve your own initiated batch (Segregation of duties).`);
-                continue;
-            }
-            if (batchData.status !== 'pending_approval') {
-                errors.push(`Batch ${batchId} has status '${batchData.status}', not pending approval.`);
-                continue;
-            }
+            const batchData = await db.runTransaction(async (tx) => {
+                const batchSnap = await tx.get(batchRef);
+                if (!batchSnap.exists) {
+                    throw new Error(`Batch ${batchId} not found.`);
+                }
+                const data = batchSnap.data()!;
+                if (data.initiatedBy === request.auth!.uid) {
+                    throw new Error(`Batch ${batchId}: Cannot approve your own initiated batch (Segregation of duties).`);
+                }
+                if (data.status !== 'pending_approval') {
+                    throw new Error(`Batch ${batchId} has status '${data.status}', not pending approval.`);
+                }
+                if (decision === 'reject') {
+                    const rejectAuditEvent = {
+                        action: 'BULK_ADMIN_REJECTED',
+                        performedBy: request.auth!.uid,
+                        performerName: callerData?.name || callerData?.email || 'Super Admin',
+                        performerRole: callerRole,
+                        timestamp: new Date().toISOString(),
+                        notes: approvalNotes.trim()
+                    };
+                    tx.update(batchRef, {
+                        status: 'rejected',
+                        approvedBy: request.auth!.uid,
+                        approverName: callerData?.name || callerData?.email || 'Super Admin',
+                        approvedAt: admin.firestore.FieldValue.serverTimestamp(),
+                        approvalNotes: approvalNotes.trim(),
+                        auditTrail: admin.firestore.FieldValue.arrayUnion(rejectAuditEvent)
+                    });
+                } else {
+                    tx.update(batchRef, { status: 'processing' });
+                }
+                return data;
+            });
 
             if (decision === 'reject') {
-                const rejectAuditEvent = {
-                    action: 'BULK_ADMIN_REJECTED',
-                    performedBy: request.auth.uid,
-                    performerName: callerData?.name || callerData?.email || 'Super Admin',
-                    performerRole: callerRole,
-                    timestamp: new Date().toISOString(),
-                    notes: approvalNotes.trim()
-                };
-
-                await batchRef.update({
-                    status: 'rejected',
-                    approvedBy: request.auth.uid,
-                    approverName: callerData?.name || callerData?.email || 'Super Admin',
-                    approvedAt: admin.firestore.FieldValue.serverTimestamp(),
-                    approvalNotes: approvalNotes.trim(),
-                    auditTrail: admin.firestore.FieldValue.arrayUnion(rejectAuditEvent)
-                });
-
                 processedBatches++;
                 continue;
             }
@@ -1141,8 +1171,8 @@ export const bulkVerifyContributions = onCall({ cors: true }, async (request) =>
     const adminSnap = await db.collection('users').doc(request.auth.uid).get();
     const adminData = adminSnap.data();
 
-    if (adminData?.role !== 'admin' && adminData?.role !== 'management' && adminData?.role !== 'accountant' && adminData?.role !== 'senior_accountant' && adminData?.role !== 'reviewer' && adminData?.role !== 'senior_accountant') {
-        throw new HttpsError('permission-denied', 'Only authorized personnel can verify contributions.');
+    if (adminData?.role !== 'admin') {
+        throw new HttpsError('permission-denied', 'Only administrators can verify contributions.');
     }
 
     const { contributionIds, justification } = request.data || {};
@@ -1155,16 +1185,22 @@ export const bulkVerifyContributions = onCall({ cors: true }, async (request) =>
         throw new HttpsError('invalid-argument', 'Justification is required.');
     }
 
-    const CHUNK_SIZE = 400;
+    const CHUNK_SIZE = 200;
     let verifiedCount = 0;
 
     for (let i = 0; i < contributionIds.length; i += CHUNK_SIZE) {
         const chunk = contributionIds.slice(i, i + CHUNK_SIZE);
+        const snaps = await Promise.all(chunk.map((cid: string) => db.collection('contributions').doc(cid).get()));
         const batch = db.batch();
+        let batchHasWrites = false;
 
-        for (const cid of chunk) {
-            const ref = db.collection('contributions').doc(cid);
-            batch.update(ref, {
+        for (const snap of snaps) {
+            if (!snap.exists) continue;
+            const cData = snap.data()!;
+            if (cData.status !== 'reviewed') continue;
+            if (cData.recordedBy === request.auth.uid && cData.memberId !== request.auth.uid) continue;
+
+            batch.update(snap.ref, {
                 status: 'verified',
                 verifiedBy: request.auth.uid,
                 verifiedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1176,13 +1212,16 @@ export const bulkVerifyContributions = onCall({ cors: true }, async (request) =>
                 adminId: request.auth.uid,
                 action: 'BULK_VERIFY_CONTRIBUTIONS',
                 justification: justification.trim(),
-                details: { contributionId: cid, bulk: true },
+                details: { contributionId: snap.id, bulk: true },
                 timestamp: admin.firestore.FieldValue.serverTimestamp(),
             });
             verifiedCount++;
+            batchHasWrites = true;
         }
 
-        await batch.commit();
+        if (batchHasWrites) {
+            await batch.commit();
+        }
     }
 
     return { success: true, count: verifiedCount };
@@ -1198,8 +1237,8 @@ export const bulkRejectContributions = onCall({ cors: true }, async (request) =>
     const adminSnap = await db.collection('users').doc(request.auth.uid).get();
     const adminData = adminSnap.data();
 
-    if (adminData?.role !== 'admin' && adminData?.role !== 'management' && adminData?.role !== 'accountant' && adminData?.role !== 'senior_accountant' && adminData?.role !== 'reviewer' && adminData?.role !== 'senior_accountant') {
-        throw new HttpsError('permission-denied', 'Only authorized personnel can reject contributions.');
+    if (adminData?.role !== 'admin' && adminData?.role !== 'management' && adminData?.role !== 'senior_accountant' && adminData?.role !== 'reviewer') {
+        throw new HttpsError('permission-denied', 'Only authorized reviewers or administrators can reject contributions.');
     }
 
     const { contributionIds, rejectionReason } = request.data || {};
@@ -1212,16 +1251,21 @@ export const bulkRejectContributions = onCall({ cors: true }, async (request) =>
         throw new HttpsError('invalid-argument', 'Rejection reason is required.');
     }
 
-    const CHUNK_SIZE = 400;
+    const CHUNK_SIZE = 200;
     let rejectedCount = 0;
 
     for (let i = 0; i < contributionIds.length; i += CHUNK_SIZE) {
         const chunk = contributionIds.slice(i, i + CHUNK_SIZE);
+        const snaps = await Promise.all(chunk.map((cid: string) => db.collection('contributions').doc(cid).get()));
         const batch = db.batch();
+        let batchHasWrites = false;
 
-        for (const cid of chunk) {
-            const ref = db.collection('contributions').doc(cid);
-            batch.update(ref, {
+        for (const snap of snaps) {
+            if (!snap.exists) continue;
+            const cData = snap.data()!;
+            if (!['pending', 'pending_reviewer', 'reviewed'].includes(cData.status)) continue;
+
+            batch.update(snap.ref, {
                 status: 'rejected',
                 rejectedBy: request.auth.uid,
                 rejectedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1233,13 +1277,16 @@ export const bulkRejectContributions = onCall({ cors: true }, async (request) =>
                 adminId: request.auth.uid,
                 action: 'BULK_REJECT_CONTRIBUTIONS',
                 justification: rejectionReason.trim(),
-                details: { contributionId: cid, bulk: true },
+                details: { contributionId: snap.id, bulk: true },
                 timestamp: admin.firestore.FieldValue.serverTimestamp(),
             });
             rejectedCount++;
+            batchHasWrites = true;
         }
 
-        await batch.commit();
+        if (batchHasWrites) {
+            await batch.commit();
+        }
     }
 
     return { success: true, count: rejectedCount };
@@ -1283,6 +1330,12 @@ export const reverseContribution = onCall({ cors: true }, async (request) => {
     if (contribData.status !== 'verified') {
         throw new HttpsError('failed-precondition', `Cannot reverse contribution with status '${contribData.status}'. Only 'verified' contributions can be reversed.`);
     }
+    if (contribData.memberId) {
+        const mSnap = await db.collection('users').doc(contribData.memberId).get();
+        if (mSnap.data()?.finalPayoutPending) {
+            throw new HttpsError('failed-precondition', 'Cannot reverse contributions for a member with a pending final exit payout.');
+        }
+    }
 
     const batch = db.batch();
     batch.update(contribRef, {
@@ -1309,6 +1362,7 @@ export const reverseContribution = onCall({ cors: true }, async (request) => {
     });
 
     await batch.commit();
+    await recalculateActiveCycleAccruedInterest(db);
 
     return {
         success: true,
@@ -1343,17 +1397,27 @@ export const bulkReverseContributions = onCall({ cors: true }, async (request) =
         throw new HttpsError('invalid-argument', 'A formal justification is required for bulk reversal.');
     }
 
-    const CHUNK_SIZE = 400;
+    const CHUNK_SIZE = 200;
     let reversedCount = 0;
     const errors: string[] = [];
 
     for (let i = 0; i < contributionIds.length; i += CHUNK_SIZE) {
         const chunk = contributionIds.slice(i, i + CHUNK_SIZE);
+        const snaps = await Promise.all(chunk.map((cid: string) => db.collection('contributions').doc(cid).get()));
         const batch = db.batch();
+        let batchHasWrites = false;
 
-        for (const cid of chunk) {
-            const ref = db.collection('contributions').doc(cid);
-            batch.update(ref, {
+        for (const snap of snaps) {
+            if (!snap.exists) {
+                errors.push(`Contribution ${snap.id} not found.`);
+                continue;
+            }
+            const cData = snap.data()!;
+            if (cData.status !== 'verified') {
+                errors.push(`Contribution ${snap.id} has status '${cData.status}' (only verified contributions can be reversed).`);
+                continue;
+            }
+            batch.update(snap.ref, {
                 status: 'reversed',
                 reversedBy: request.auth.uid,
                 reversedByName: callerData?.name || callerData?.email || 'Admin',
@@ -1366,13 +1430,20 @@ export const bulkReverseContributions = onCall({ cors: true }, async (request) =
                 adminId: request.auth.uid,
                 action: 'BULK_REVERSE_CONTRIBUTIONS',
                 justification: justification.trim(),
-                details: { contributionId: cid, bulk: true },
+                details: { contributionId: snap.id, bulk: true },
                 timestamp: admin.firestore.FieldValue.serverTimestamp(),
             });
             reversedCount++;
+            batchHasWrites = true;
         }
 
-        await batch.commit();
+        if (batchHasWrites) {
+            await batch.commit();
+        }
+    }
+
+    if (reversedCount > 0) {
+        await recalculateActiveCycleAccruedInterest(db);
     }
 
     return { success: true, count: reversedCount, errors };

@@ -38,6 +38,7 @@ exports.getMemberFinancialPosition = getMemberFinancialPosition;
 exports.assertMemberHasNoBalance = assertMemberHasNoBalance;
 const https_1 = require("firebase-functions/v2/https");
 const admin = __importStar(require("firebase-admin"));
+const financial_management_1 = require("./financial-management");
 /**
  * FINAL PAYOUT (MEMBER EXIT) WORKFLOW
  *
@@ -329,7 +330,7 @@ exports.reviewFinalPayout = (0, https_1.onCall)({ cors: true }, async (request) 
     const callerSnap = await db.collection('users').doc(callerId).get();
     const caller = callerSnap.data();
     const callerRole = caller === null || caller === void 0 ? void 0 : caller.role;
-    const allowedRoles = ['senior_accountant', 'reviewer', 'management', 'admin'];
+    const allowedRoles = ['senior_accountant', 'reviewer', 'management'];
     if (!allowedRoles.includes(callerRole)) {
         throw new https_1.HttpsError('permission-denied', 'Only Senior Accountants or Reviewers can review final payouts.');
     }
@@ -470,9 +471,9 @@ exports.approveFinalPayout = (0, https_1.onCall)({ cors: true }, async (request)
     });
     const approverName = (caller === null || caller === void 0 ? void 0 : caller.name) || (caller === null || caller === void 0 ? void 0 : caller.email) || 'Super Admin';
     try {
-        // 1. Settle contributions: verified -> paid_out, pending -> rejected
+        // 1. Settle contributions: verified -> paid_out, all in-flight pending/review statuses -> rejected
         const contribsSnap = await db.collection('contributions').where('memberId', '==', memberId).get();
-        const contribDocs = contribsSnap.docs.filter(d => ['verified', 'pending'].includes(d.data().status));
+        const contribDocs = contribsSnap.docs.filter(d => ['verified', 'pending', 'pending_reviewer', 'reviewed'].includes(d.data().status));
         for (let i = 0; i < contribDocs.length; i += BATCH_LIMIT) {
             const batch = db.batch();
             contribDocs.slice(i, i + BATCH_LIMIT).forEach(d => {
@@ -499,6 +500,21 @@ exports.approveFinalPayout = (0, https_1.onCall)({ cors: true }, async (request)
                 }
             });
             await batch.commit();
+        }
+        // Reject any pending/unapproved loan applications for the exiting member
+        const pendingLoansSnap = await db.collection('loans').where('memberId', '==', memberId).get();
+        const pendingLoanDocs = pendingLoansSnap.docs.filter(d => ['requested', 'pending_reviewer', 'reviewed', 'pending_member_confirmation'].includes(d.data().status));
+        if (pendingLoanDocs.length > 0) {
+            const loanRejectBatch = db.batch();
+            pendingLoanDocs.forEach(d => {
+                loanRejectBatch.update(d.ref, {
+                    status: 'rejected',
+                    rejectedAt: admin.firestore.FieldValue.serverTimestamp(),
+                    rejectionJustification: 'Member exited the group via final payout.',
+                    finalPayoutId: payoutId,
+                });
+            });
+            await loanRejectBatch.commit();
         }
         // 2. Finalize: mark payout approved, resolve deletion requests, delete user, audit
         const finalBatch = db.batch();
@@ -560,6 +576,9 @@ exports.approveFinalPayout = (0, https_1.onCall)({ cors: true }, async (request)
             });
         }
         await finalBatch.commit();
+        if ((Number(payout.interimAccruedInterest) || 0) > 0) {
+            await (0, financial_management_1.recalculateActiveCycleAccruedInterest)(db);
+        }
     }
     catch (error) {
         // Release the lock so the payout can be retried or rejected.
