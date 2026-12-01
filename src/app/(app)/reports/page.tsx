@@ -159,9 +159,9 @@ export default function ReportsPage() {
       return acc;
     }, 0);
 
-    // Approved operating expenses deducted from profit
+    // Approved and settled operating expenses deducted from profit
     const totalApprovedExpenses = expenses.reduce((acc, exp: any) => {
-      if (exp.status === 'approved') {
+      if (exp.status === 'approved' || exp.status === 'settled') {
         return acc + (Number(exp.amount) || 0);
       }
       return acc;

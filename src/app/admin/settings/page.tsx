@@ -136,26 +136,51 @@ export default function AdminSettingsPage() {
   const auditLogsQuery = useMemoFirebase(() => query(collection(firestore, 'audit_logs'), orderBy('timestamp', 'desc')), [firestore]);
   const { data: auditLogsSnap } = useCollection(auditLogsQuery);
 
+  const expensesQuery = useMemoFirebase(() => query(collection(firestore, 'expenses')), [firestore]);
+  const { data: expensesSnap } = useCollection(expensesQuery);
+
+  const distributionsQuery = useMemoFirebase(() => query(collection(firestore, 'interest_distributions')), [firestore]);
+  const { data: distributionsSnap } = useCollection(distributionsQuery);
+
   const poolMetrics = useMemo(() => {
     const rawLoans = loansSnap?.docs.map(d => d.data()) || [];
     const rawContributions = contributionsSnap?.docs.map(d => d.data()) || [];
     const rawLogs = auditLogsSnap?.docs.map(d => d.data()) || [];
+    const rawExpenses = expensesSnap?.docs.map(d => d.data()) || [];
+    const rawDistributions = distributionsSnap?.docs.map(d => d.data()) || [];
 
     const totalRealizedInterest = rawLoans.reduce((acc, l: any) => {
-      if (l.status === 'completed' || l.status === 'approved') {
+      if (l.status === 'completed' || l.status === 'approved' || l.status === 'active') {
         return acc + (Number(l.interestAmount) || 0);
       }
       return acc;
     }, 0);
 
-    const lifetimeDistributedInterest = rawLogs.reduce((acc, log: any) => {
-      if (log.action === 'ALLOCATE_INTEREST') {
+    const totalApprovedExpenses = rawExpenses.reduce((acc, e: any) => {
+      if (e.status === 'approved' || e.status === 'settled') {
+        return acc + (Number(e.amount) || 0);
+      }
+      return acc;
+    }, 0);
+
+    const interimExitDistributed = rawLogs.reduce((acc, log: any) => {
+      if (log.action === 'ALLOCATE_INTEREST' && log.details?.interimExitPayout) {
         return acc + (Number(log.details?.totalDistributed) || 0);
       }
       return acc;
     }, 0);
 
-    const availableUndistributedInterest = Math.max(0, totalRealizedInterest - lifetimeDistributedInterest);
+    const lifetimeDistributedInterest = rawDistributions.length > 0
+      ? rawDistributions.reduce((acc, d: any) => acc + (Number(d.amountDistributed || d.totalInterestToDistribute || d.amount) || 0), 0) + interimExitDistributed
+      : rawLogs.reduce((acc, log: any) => {
+          if (log.action === 'ALLOCATE_INTEREST') {
+            return acc + (Number(log.details?.totalDistributed) || 0);
+          }
+          return acc;
+        }, 0);
+
+    const netProfit = Math.max(0, totalRealizedInterest - totalApprovedExpenses);
+    const availableUndistributedInterest = Math.max(0, netProfit - lifetimeDistributedInterest);
 
     let totalVerifiedSavings = 0;
     rawContributions.forEach((c: any) => {
@@ -166,11 +191,13 @@ export default function AdminSettingsPage() {
 
     return {
       totalRealizedInterest,
+      totalApprovedExpenses,
+      netProfit,
       lifetimeDistributedInterest,
       availableUndistributedInterest,
       totalVerifiedSavings
     };
-  }, [loansSnap, contributionsSnap, auditLogsSnap]);
+  }, [loansSnap, contributionsSnap, auditLogsSnap, expensesSnap, distributionsSnap]);
 
   useEffect(() => {
     if (settings) {

@@ -341,7 +341,7 @@ export default function ApprovalsHubPage() {
     }, 0);
 
     const totalApprovedExpenses = rawExpenses.reduce((acc, e: any) => {
-      if (e.status === 'approved') {
+      if (e.status === 'approved' || e.status === 'settled') {
         return acc + (Number(e.amount) || 0);
       }
       return acc;

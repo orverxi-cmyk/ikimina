@@ -95,65 +95,49 @@ async function getMemberFinancialPosition(db, memberId, userData) {
             .orderBy('distributedAt', 'desc')
             .limit(1)
             .get();
-        let lastDistMs = 0;
         let lastDistDate = null;
         if (!lastDistSnap.empty) {
             const rawDist = (_a = lastDistSnap.docs[0].data()) === null || _a === void 0 ? void 0 : _a.distributedAt;
             if ((rawDist === null || rawDist === void 0 ? void 0 : rawDist.toDate) && typeof rawDist.toDate === 'function') {
                 lastDistDate = rawDist.toDate();
-                lastDistMs = lastDistDate ? lastDistDate.getTime() : 0;
             }
             else if (rawDist === null || rawDist === void 0 ? void 0 : rawDist.seconds) {
                 lastDistDate = new Date(rawDist.seconds * 1000);
-                lastDistMs = lastDistDate.getTime();
             }
             else if (rawDist) {
                 const d = new Date(rawDist);
                 if (!isNaN(d.getTime())) {
                     lastDistDate = d;
-                    lastDistMs = d.getTime();
                 }
             }
         }
-        // Active cycle realized interest from loans (strictly after last distribution)
+        // Cumulative realized interest minus cumulative approved/settled expenses minus cumulative distributed interest
         const loansSnap = await db.collection('loans').get();
-        let totalCycleRealizedInterest = 0;
+        let totalLifetimeRealizedInterest = 0;
         loansSnap.forEach(doc => {
             const l = doc.data();
-            if (l.status === 'completed' || l.status === 'approved') {
-                let loanMs = 0;
-                const rawDate = l.completedAt || l.approvedAt || l.paidAt || l.startDate || l.createdAt || l.requestDate;
-                if ((rawDate === null || rawDate === void 0 ? void 0 : rawDate.toDate) && typeof rawDate.toDate === 'function')
-                    loanMs = rawDate.toDate().getTime();
-                else if (rawDate === null || rawDate === void 0 ? void 0 : rawDate.seconds)
-                    loanMs = rawDate.seconds * 1000;
-                else if (rawDate)
-                    loanMs = new Date(rawDate).getTime() || 0;
-                if (lastDistMs > 0 && loanMs > 0 && loanMs <= lastDistMs) {
-                    return; // Prior cycle interest, already accounted for
-                }
-                totalCycleRealizedInterest += Number(l.interestAmount) || 0;
+            if (l.status === 'completed' || l.status === 'approved' || l.status === 'active') {
+                totalLifetimeRealizedInterest += Number(l.interestAmount) || 0;
             }
         });
-        // Active cycle approved operating expenses (strictly after last distribution)
-        const expensesSnap = await db.collection('expenses').where('status', '==', 'approved').get();
-        let totalCycleApprovedExpenses = 0;
+        const expensesSnap = await db.collection('expenses').where('status', 'in', ['approved', 'settled']).get();
+        let totalLifetimeApprovedExpenses = 0;
         expensesSnap.forEach(doc => {
-            const exp = doc.data();
-            let expMs = 0;
-            const rawExp = (exp === null || exp === void 0 ? void 0 : exp.approvedAt) || (exp === null || exp === void 0 ? void 0 : exp.date) || (exp === null || exp === void 0 ? void 0 : exp.createdAt);
-            if ((rawExp === null || rawExp === void 0 ? void 0 : rawExp.toDate) && typeof rawExp.toDate === 'function')
-                expMs = rawExp.toDate().getTime();
-            else if (rawExp === null || rawExp === void 0 ? void 0 : rawExp.seconds)
-                expMs = rawExp.seconds * 1000;
-            else if (rawExp)
-                expMs = new Date(rawExp).getTime() || 0;
-            if (lastDistMs > 0 && expMs > 0 && expMs <= lastDistMs) {
-                return; // Prior cycle expense
-            }
-            totalCycleApprovedExpenses += Number(exp === null || exp === void 0 ? void 0 : exp.amount) || 0;
+            var _a;
+            totalLifetimeApprovedExpenses += Number((_a = doc.data()) === null || _a === void 0 ? void 0 : _a.amount) || 0;
         });
-        const availableCyclePool = Math.max(0, totalCycleRealizedInterest - totalCycleApprovedExpenses);
+        const allDistsSnap = await db.collection('interest_distributions').get();
+        let totalLifetimeDistributed = 0;
+        allDistsSnap.forEach(doc => {
+            const d = doc.data();
+            totalLifetimeDistributed += Number(d.amountDistributed || d.totalInterestToDistribute || d.amount) || 0;
+        });
+        const payoutsSnap = await db.collection('final_payouts').where('status', '==', 'approved').get();
+        payoutsSnap.forEach(doc => {
+            var _a;
+            totalLifetimeDistributed += Number((_a = doc.data()) === null || _a === void 0 ? void 0 : _a.interimAccruedInterest) || 0;
+        });
+        const availableCyclePool = Math.max(0, totalLifetimeRealizedInterest - totalLifetimeApprovedExpenses - totalLifetimeDistributed);
         if (availableCyclePool > 0) {
             const MS_PER_DAY = 86400000;
             const KIGALI_OFFSET_MS = 2 * 60 * 60 * 1000;

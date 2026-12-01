@@ -202,15 +202,31 @@ export default function AdminDashboard() {
   }, [users]);
 
   // 3. Core Financial Calculations
-  // A. Total Verified Contributions (Savings Pot)
+  // A. Total Verified Contributions (Active Savings Pot) & Paid-Out Exited Savings
   const totalVerifiedSavings = useMemo(() => {
     return contributions
       .filter((c: any) => c.status === 'verified')
       .reduce((sum: number, c: any) => sum + (Number(c.amount) || 0), 0);
   }, [contributions]);
 
-  // B. Operating Expenses: Approved (Subtracted from Assets) vs Pending
-  const approvedExpenses = useMemo(() => expenses.filter((e: any) => e.status === 'approved'), [expenses]);
+  const totalPaidOutSavings = useMemo(() => {
+    return contributions
+      .filter((c: any) => c.status === 'paid_out')
+      .reduce((sum: number, c: any) => sum + (Number(c.amount) || 0), 0);
+  }, [contributions]);
+
+  // External cash deposits deposited into the bank (excluding internal capitalized-interest journal entries)
+  const totalCashSavingsDeposited = useMemo(() => {
+    return contributions
+      .filter((c: any) => (c.status === 'verified' || c.status === 'paid_out') && c.type !== 'interest_reinvestment')
+      .reduce((sum: number, c: any) => sum + (Number(c.amount) || 0), 0);
+  }, [contributions]);
+
+  // B. Operating Expenses: Approved or Settled (Subtracted from Assets & Profit) vs Pending
+  const approvedExpenses = useMemo(
+    () => expenses.filter((e: any) => e.status === 'approved' || e.status === 'settled'),
+    [expenses]
+  );
   const pendingExpenses = useMemo(() => expenses.filter((e: any) => e.status === 'pending'), [expenses]);
 
   const totalApprovedExpenses = useMemo(() => {
@@ -228,6 +244,18 @@ export default function AdminDashboard() {
 
   const totalLoanAmountDisbursed = useMemo(() => {
     return approvedLoans.reduce((sum: number, l: any) => sum + (Number(l.amount) || 0), 0);
+  }, [approvedLoans]);
+
+  // Actual net cash disbursed from the bank (respects immediate upfront interest deduction vs afterward)
+  const totalNetLoanDisbursed = useMemo(() => {
+    return approvedLoans.reduce((sum: number, l: any) => {
+      if (l.netDisbursed !== undefined && l.netDisbursed !== null) {
+        return sum + (Number(l.netDisbursed) || 0);
+      }
+      const amt = Number(l.amount) || 0;
+      const intr = Number(l.interestAmount) || 0;
+      return sum + (l.interestType === 'afterward' ? amt : Math.max(0, amt - intr));
+    }, 0);
   }, [approvedLoans]);
 
   const totalActivePrincipalBalance = useMemo(() => {
@@ -256,6 +284,10 @@ export default function AdminDashboard() {
 
   const totalPayoffAmount = useMemo(() => {
     return approvedPayoffs.reduce((sum: number, p: any) => sum + (Number(p.totalPayout || p.amount) || 0), 0);
+  }, [approvedPayoffs]);
+
+  const totalInterimExitInterest = useMemo(() => {
+    return approvedPayoffs.reduce((sum: number, p: any) => sum + (Number(p.interimAccruedInterest) || 0), 0);
   }, [approvedPayoffs]);
 
   // Total Interest Distributed (Lifetime Yield)
@@ -324,11 +356,14 @@ export default function AdminDashboard() {
   const regularMembersCount = users.filter((u: any) => !u.role || u.role === 'member').length;
   const staffOfficersCount = users.filter((u: any) => u.role && u.role !== 'member').length;
 
-  // G. TOTAL ASSET AMOUNT (Expenses & Interest Cash Payouts Excluded, Capitalized Interest Intact)
+  // G. TOTAL ASSET AMOUNT (Expenses & Interest Cash Payouts Excluded, Capitalized Interest Intact; avoids double-deducting paid_out savings)
   const netProfitAfterExpenses = Math.max(0, totalLoanInterests - totalApprovedExpenses);
-  const undistributedYield = Math.max(0, netProfitAfterExpenses - totalInterestDistributed);
+  const undistributedYield = Math.max(0, netProfitAfterExpenses - totalInterestDistributed - totalInterimExitInterest);
   const grossCapital = totalVerifiedSavings + totalLoanInterests;
-  const totalAssetAmount = Math.max(0, totalVerifiedSavings + undistributedYield - totalPayoffAmount);
+  const totalAssetAmount = Math.max(
+    0,
+    (totalVerifiedSavings + totalPaidOutSavings) + Math.max(0, netProfitAfterExpenses - totalInterestDistributed) - totalPayoffAmount
+  );
 
   // Group Lending Pool Ceiling Metrics (% of Total Net Assets)
   const maxLendingPoolPercentage = Number(settings.maxLendingPoolPercentage) || 90;
@@ -338,8 +373,12 @@ export default function AdminDashboard() {
     ? Math.min(100, Math.round((totalActivePrincipalBalance / maxLendingPoolAllowed) * 100))
     : 0;
 
-  // Liquid Cash Reserve = (Verified Savings + Verified Repayments + Total Loan Interests) - (Disbursed Loans + Approved Expenses + Interest Cash Out + Payoffs)
-  const liquidCashReserve = Math.max(0, (totalVerifiedSavings + totalVerifiedRepayments + totalLoanInterests) - (totalLoanAmountDisbursed + totalApprovedExpenses + totalInterestCashPaid + totalPayoffAmount));
+  // Liquid Cash Reserve = (Cash Deposits + Verified Repayments) - (Net Loans Disbursed + Approved/Settled Expenses + Interest Cash Out + Exit Payoffs)
+  const liquidCashReserve = Math.max(
+    0,
+    (totalCashSavingsDeposited + totalVerifiedRepayments) -
+      (totalNetLoanDisbursed + totalApprovedExpenses + totalInterestCashPaid + totalPayoffAmount)
+  );
 
   // Filtered members for role assignment
   const filteredStaffMembers = useMemo(() => {
@@ -549,7 +588,7 @@ export default function AdminDashboard() {
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground text-[11px]">Undistributed Yield:</span>
-                    <span className="font-bold text-foreground text-xs">{formatCurrency(Math.max(0, netProfitAfterExpenses - totalMemberAccruedInterest), currency)}</span>
+                    <span className="font-bold text-foreground text-xs">{formatCurrency(undistributedYield, currency)}</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground text-[11px]">Policy Rate:</span>
@@ -721,7 +760,7 @@ export default function AdminDashboard() {
                           {formatCurrency(liquidCashReserve, currency)}
                         </p>
                         <p className="text-[10px] text-muted-foreground mt-1">
-                          Savings + Repayments + Interest - Loans - Expenses - Interest Cash Out
+                          Cash Deposits + Repayments - Net Loans Disbursed - Expenses - Interest Cash Out - Exit Payoffs
                         </p>
                       </div>
                       <Badge className="bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">

@@ -4,67 +4,65 @@ import * as admin from 'firebase-admin';
 import { createNotification, notifyRoles } from './notification-service';
 
 /**
+ * Computes the cumulative profit pool across all realized loans, approved/settled operating
+ * expenses, and executed distributions so partial-distribution remainders carry forward cleanly.
+ */
+async function getCumulativeProfitPoolSummary(db: admin.firestore.Firestore) {
+    const loansSnap = await db.collection('loans').get();
+    let totalRealizedInterest = 0;
+    loansSnap.forEach(doc => {
+        const loan = doc.data();
+        if (loan.status === 'completed' || loan.status === 'approved' || loan.status === 'active') {
+            totalRealizedInterest += Number(loan.interestAmount) || 0;
+        }
+    });
+
+    const expensesSnap = await db.collection('expenses').where('status', 'in', ['approved', 'settled']).get();
+    let totalApprovedExpenses = 0;
+    const unsettledExpenseRefs: admin.firestore.DocumentReference[] = [];
+    expensesSnap.forEach(doc => {
+        const data = doc.data();
+        totalApprovedExpenses += Number(data?.amount) || 0;
+        if (data?.status === 'approved') {
+            unsettledExpenseRefs.push(doc.ref);
+        }
+    });
+
+    const distributionsSnap = await db.collection('interest_distributions').get();
+    let previouslyDistributed = 0;
+    distributionsSnap.forEach(doc => {
+        const data = doc.data();
+        previouslyDistributed += Number(data.amountDistributed || data.totalInterestToDistribute || data.amount) || 0;
+    });
+
+    const payoutsSnap = await db.collection('final_payouts').where('status', '==', 'approved').get();
+    payoutsSnap.forEach(doc => {
+        previouslyDistributed += Number(doc.data()?.interimAccruedInterest) || 0;
+    });
+
+    const netProfit = Math.max(0, totalRealizedInterest - totalApprovedExpenses);
+    const availableToDistribute = Math.max(0, netProfit - previouslyDistributed);
+
+    return {
+        totalRealizedInterest,
+        totalApprovedExpenses,
+        netProfit,
+        previouslyDistributed,
+        availableToDistribute,
+        unsettledExpenseRefs,
+    };
+}
+
+/**
  * Authoritatively calculates each active member's pro-rata accrued interest
- * for the current ongoing cycle and writes it directly to `users/{memberId}.accruedInterest`.
- * Net Cycle Profit = (Loans Interest after last distribution) - (Approved Expenses after last distribution).
- * Each member's share is proportional to their verified contributions.
- * When the active cycle has 0 net profit or after cycle distribution, member accrued interest becomes 0.
+ * from the remaining undistributed net profit pool and writes it to `users/{memberId}.accruedInterest`.
+ * When all net profit is distributed, member accrued interest becomes 0.
  */
 export async function recalculateActiveCycleAccruedInterest(db: admin.firestore.Firestore): Promise<void> {
     try {
-        // 1. Identify active distribution cycle boundary
-        const lastDistSnap = await db.collection('interest_distributions')
-            .orderBy('distributedAt', 'desc')
-            .limit(1)
-            .get();
+        const { availableToDistribute: netCycleProfit } = await getCumulativeProfitPoolSummary(db);
 
-        let lastDistMs = 0;
-        if (!lastDistSnap.empty) {
-            const rawDist = lastDistSnap.docs[0].data()?.distributedAt;
-            if (rawDist?.toDate && typeof rawDist.toDate === 'function') lastDistMs = rawDist.toDate().getTime();
-            else if (rawDist?.seconds) lastDistMs = rawDist.seconds * 1000;
-            else if (rawDist) lastDistMs = new Date(rawDist).getTime() || 0;
-        }
-
-        // 2. Realized interest from loans strictly within current cycle
-        const loansSnap = await db.collection('loans').get();
-        let cycleRealizedInterest = 0;
-        loansSnap.forEach(doc => {
-            const loan = doc.data();
-            if (loan.status === 'completed' || loan.status === 'approved') {
-                let loanMs = 0;
-                const rawDate = loan.completedAt || loan.approvedAt || loan.paidAt || loan.startDate || loan.createdAt || loan.requestDate;
-                if (rawDate?.toDate && typeof rawDate.toDate === 'function') loanMs = rawDate.toDate().getTime();
-                else if (rawDate?.seconds) loanMs = rawDate.seconds * 1000;
-                else if (rawDate) loanMs = new Date(rawDate).getTime() || 0;
-
-                if (lastDistMs > 0 && loanMs > 0 && loanMs <= lastDistMs) {
-                    return; // Prior cycle loan interest
-                }
-                cycleRealizedInterest += Number(loan.interestAmount) || 0;
-            }
-        });
-
-        // 3. Approved operating expenses strictly within current cycle
-        const expensesSnap = await db.collection('expenses').where('status', '==', 'approved').get();
-        let cycleApprovedExpenses = 0;
-        expensesSnap.forEach(doc => {
-            const data = doc.data();
-            let expMs = 0;
-            const rawExp = data?.approvedAt || data?.date || data?.createdAt;
-            if (rawExp?.toDate && typeof rawExp.toDate === 'function') expMs = rawExp.toDate().getTime();
-            else if (rawExp?.seconds) expMs = rawExp.seconds * 1000;
-            else if (rawExp) expMs = new Date(rawExp).getTime() || 0;
-
-            if (lastDistMs > 0 && expMs > 0 && expMs <= lastDistMs) {
-                return; // Prior cycle expense
-            }
-            cycleApprovedExpenses += Number(data?.amount) || 0;
-        });
-
-        const netCycleProfit = Math.max(0, cycleRealizedInterest - cycleApprovedExpenses);
-
-        // 4. Fetch verified savings per member
+        // Fetch verified savings per member
         const contribsSnap = await db.collection('contributions').where('status', '==', 'verified').get();
         const memberSavingsMap: { [memberId: string]: number } = {};
         let totalVerifiedSavings = 0;
@@ -79,7 +77,7 @@ export async function recalculateActiveCycleAccruedInterest(db: admin.firestore.
             }
         });
 
-        // 5. Update each active member's accruedInterest in Firestore
+        // Update each active member's accruedInterest in Firestore
         const usersSnap = await db.collection('users').get();
         const batch = db.batch();
 
@@ -336,77 +334,27 @@ export const allocateInterest = onCall({ cors: true }, async (request) => {
     }
 
     try {
-        // 1. Identify Active Distribution Cycle Boundary
-        const lastDistSnap = await db.collection('interest_distributions')
-            .orderBy('distributedAt', 'desc')
-            .limit(1)
-            .get();
-        let lastDistMs = 0;
-        if (!lastDistSnap.empty) {
-            const rawDist = lastDistSnap.docs[0].data()?.distributedAt;
-            if (rawDist?.toDate && typeof rawDist.toDate === 'function') lastDistMs = rawDist.toDate().getTime();
-            else if (rawDist?.seconds) lastDistMs = rawDist.seconds * 1000;
-            else if (rawDist) lastDistMs = new Date(rawDist).getTime() || 0;
-        }
-
-        // 2. Calculate Active Cycle Realized Interest from Loans (Strictly after last distribution)
-        const loansSnap = await db.collection('loans').get();
-        let totalRealizedInterest = 0;
-        loansSnap.forEach(doc => {
-            const loan = doc.data();
-            if (loan.status === 'completed' || loan.status === 'approved') {
-                let loanMs = 0;
-                const rawDate = loan.completedAt || loan.approvedAt || loan.paidAt || loan.startDate || loan.createdAt || loan.requestDate;
-                if (rawDate?.toDate && typeof rawDate.toDate === 'function') loanMs = rawDate.toDate().getTime();
-                else if (rawDate?.seconds) loanMs = rawDate.seconds * 1000;
-                else if (rawDate) loanMs = new Date(rawDate).getTime() || 0;
-
-                if (lastDistMs > 0 && loanMs > 0 && loanMs <= lastDistMs) {
-                    return; // Prior cycle interest, already accounted for
-                }
-                totalRealizedInterest += Number(loan.interestAmount) || 0;
-            }
-        });
-
-        // 3. Calculate Active Cycle Approved Operating Expenses (Strictly after last distribution)
-        const expensesSnap = await db.collection('expenses').where('status', '==', 'approved').get();
-        let totalApprovedExpenses = 0;
-        expensesSnap.forEach(doc => {
-            const data = doc.data();
-            let expMs = 0;
-            const rawExp = data?.approvedAt || data?.createdAt || data?.expenseDate;
-            if (rawExp?.toDate && typeof rawExp.toDate === 'function') expMs = rawExp.toDate().getTime();
-            else if (rawExp?.seconds) expMs = rawExp.seconds * 1000;
-            else if (rawExp) expMs = new Date(rawExp).getTime() || 0;
-
-            if (lastDistMs > 0 && expMs > 0 && expMs <= lastDistMs) {
-                return; // Prior cycle expense, already accounted for
-            }
-            totalApprovedExpenses += Number(data?.amount) || 0;
-        });
+        // 1. Cumulative Net Distributable Pool & Guardrail (preserves unallocated partial-distribution carry-forward)
+        const {
+            totalRealizedInterest,
+            totalApprovedExpenses,
+            netProfit,
+            previouslyDistributed,
+            availableToDistribute,
+            unsettledExpenseRefs
+        } = await getCumulativeProfitPoolSummary(db);
 
         if (totalApprovedExpenses > totalRealizedInterest) {
             throw new HttpsError(
                 'failed-precondition',
-                `Cannot distribute profit because cycle operating expenses (${totalApprovedExpenses}) exceed cycle interest generated (${totalRealizedInterest}).`
+                `Cannot distribute profit because cumulative operating expenses (${totalApprovedExpenses}) exceed cumulative interest generated (${totalRealizedInterest}).`
             );
         }
 
-        const netProfit = Math.max(0, totalRealizedInterest - totalApprovedExpenses);
-        const availableToDistribute = netProfit;
-
-        // 4. Lifetime Distributed Group Interest (for Audit & Ledger reporting)
-        const auditSnap = await db.collection('audit_logs').where('action', '==', 'ALLOCATE_INTEREST').get();
-        let previouslyDistributed = 0;
-        auditSnap.forEach(doc => {
-            previouslyDistributed += Number(doc.data()?.details?.totalDistributed) || 0;
-        });
-
-        // 5. Distributable Pool Guardrail for Active Cycle
         if (totalInterestToDistribute > availableToDistribute) {
             throw new HttpsError(
-                'failed-precondition', 
-                `Cannot distribute ${totalInterestToDistribute}. Available distributable interest for the current cycle is ${availableToDistribute} (Cycle Earned: ${totalRealizedInterest}, Cycle Approved Expenses: ${totalApprovedExpenses}).`
+                'failed-precondition',
+                `Cannot distribute ${totalInterestToDistribute}. Available undistributed interest is ${availableToDistribute} (Earned: ${totalRealizedInterest}, Expenses: ${totalApprovedExpenses}, Previously Distributed: ${previouslyDistributed}).`
             );
         }
 
@@ -451,8 +399,8 @@ export const allocateInterest = onCall({ cors: true }, async (request) => {
         }
 
         // Settle approved operating expenses covered by this interest allocation
-        expensesSnap.forEach(expDoc => {
-            batch.update(expDoc.ref, {
+        unsettledExpenseRefs.forEach(expRef => {
+            batch.update(expRef, {
                 status: 'settled',
                 settledAt: admin.firestore.FieldValue.serverTimestamp(),
                 distributionId: distRef.id,
@@ -555,77 +503,26 @@ export const initiateInterestDistribution = onCall({ cors: true }, async (reques
     }
 
     try {
-        // 1. Identify Active Distribution Cycle Boundary
-        const lastDistSnap = await db.collection('interest_distributions')
-            .orderBy('distributedAt', 'desc')
-            .limit(1)
-            .get();
-        let lastDistMs = 0;
-        if (!lastDistSnap.empty) {
-            const rawDist = lastDistSnap.docs[0].data()?.distributedAt;
-            if (rawDist?.toDate && typeof rawDist.toDate === 'function') lastDistMs = rawDist.toDate().getTime();
-            else if (rawDist?.seconds) lastDistMs = rawDist.seconds * 1000;
-            else if (rawDist) lastDistMs = new Date(rawDist).getTime() || 0;
-        }
-
-        // 2. Calculate Active Cycle Realized Interest from Loans (Strictly after last distribution)
-        const loansSnap = await db.collection('loans').get();
-        let totalRealizedInterest = 0;
-        loansSnap.forEach(doc => {
-            const loan = doc.data();
-            if (loan.status === 'completed' || loan.status === 'approved') {
-                let loanMs = 0;
-                const rawDate = loan.completedAt || loan.approvedAt || loan.paidAt || loan.startDate || loan.createdAt || loan.requestDate;
-                if (rawDate?.toDate && typeof rawDate.toDate === 'function') loanMs = rawDate.toDate().getTime();
-                else if (rawDate?.seconds) loanMs = rawDate.seconds * 1000;
-                else if (rawDate) loanMs = new Date(rawDate).getTime() || 0;
-
-                if (lastDistMs > 0 && loanMs > 0 && loanMs <= lastDistMs) {
-                    return; // Prior cycle interest, already accounted for
-                }
-                totalRealizedInterest += Number(loan.interestAmount) || 0;
-            }
-        });
-
-        // 3. Calculate Active Cycle Approved Operating Expenses (Strictly after last distribution)
-        const expensesSnap = await db.collection('expenses').where('status', '==', 'approved').get();
-        let totalApprovedExpenses = 0;
-        expensesSnap.forEach(doc => {
-            const data = doc.data();
-            let expMs = 0;
-            const rawExp = data?.approvedAt || data?.createdAt || data?.expenseDate;
-            if (rawExp?.toDate && typeof rawExp.toDate === 'function') expMs = rawExp.toDate().getTime();
-            else if (rawExp?.seconds) expMs = rawExp.seconds * 1000;
-            else if (rawExp) expMs = new Date(rawExp).getTime() || 0;
-
-            if (lastDistMs > 0 && expMs > 0 && expMs <= lastDistMs) {
-                return; // Prior cycle expense, already accounted for
-            }
-            totalApprovedExpenses += Number(data?.amount) || 0;
-        });
+        // 1. Cumulative Net Distributable Pool & Guardrail (preserves unallocated partial-distribution carry-forward)
+        const {
+            totalRealizedInterest,
+            totalApprovedExpenses,
+            netProfit,
+            previouslyDistributed,
+            availableToDistribute
+        } = await getCumulativeProfitPoolSummary(db);
 
         if (totalApprovedExpenses > totalRealizedInterest) {
             throw new HttpsError(
                 'failed-precondition',
-                `Cannot initiate profit distribution because cycle operating expenses (${totalApprovedExpenses}) exceed cycle interest generated (${totalRealizedInterest}).`
+                `Cannot initiate profit distribution because cumulative operating expenses (${totalApprovedExpenses}) exceed cumulative interest generated (${totalRealizedInterest}).`
             );
         }
 
-        const netProfit = Math.max(0, totalRealizedInterest - totalApprovedExpenses);
-        const availableToDistribute = netProfit;
-
-        // 4. Lifetime Distributed Group Interest (for Audit & Ledger reporting)
-        const auditSnap = await db.collection('audit_logs').where('action', '==', 'ALLOCATE_INTEREST').get();
-        let previouslyDistributed = 0;
-        auditSnap.forEach(doc => {
-            previouslyDistributed += Number(doc.data()?.details?.totalDistributed) || 0;
-        });
-
-        // 5. Distributable Pool Guardrail for Active Cycle
         if (parsedAmount > availableToDistribute) {
             throw new HttpsError(
-                'failed-precondition', 
-                `Cannot distribute ${parsedAmount}. Available distributable interest for the current cycle is ${availableToDistribute} (Cycle Earned: ${totalRealizedInterest}, Cycle Approved Expenses: ${totalApprovedExpenses}).`
+                'failed-precondition',
+                `Cannot distribute ${parsedAmount}. Available undistributed interest is ${availableToDistribute} (Earned: ${totalRealizedInterest}, Expenses: ${totalApprovedExpenses}, Previously Distributed: ${previouslyDistributed}).`
             );
         }
 

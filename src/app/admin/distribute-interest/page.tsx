@@ -244,60 +244,50 @@ export default function DistributeInterestPage() {
   const expensesQuery = useMemoFirebase(() => isAuthorized ? query(collection(firestore, 'expenses')) : null, [firestore, isAuthorized]);
   const { data: expensesSnap } = useCollection(expensesQuery);
 
-  // Calculate Realized Pool & Lifetime Distributed
+  // Calculate Realized Pool & Lifetime Distributed (cumulative net profit minus cumulative distributions so partial remainders carry forward)
   const poolMetrics = useMemo(() => {
     const rawLoans = loansSnap?.docs.map(d => d.data()) || [];
     const rawContributions = contributionsSnap?.docs.map(d => d.data()) || [];
     const rawLogs = auditLogsSnap?.docs.map(d => d.data()) || [];
     const rawExpenses = expensesSnap?.docs.map(d => d.data()) || [];
 
-    // Latest completed distribution timestamp to bound completed cycles
-    let latestDistMs = 0;
-    (distributionsSnap?.docs || []).forEach(d => {
-      const ms = parseDateMs(d.data()?.distributedAt || d.data()?.createdAt);
-      if (ms > latestDistMs) latestDistMs = ms;
-    });
-
-    // Active cycle realized interest (loans realized/approved strictly after latest completed distribution)
-    const cycleRealizedInterest = rawLoans.reduce((acc, l: any) => {
-      if (l.status === 'completed' || l.status === 'approved') {
-        const loanMs = parseDateMs(l.completedAt || l.approvedAt || l.paidAt || l.startDate || l.createdAt || l.requestDate);
-        if (latestDistMs > 0 && loanMs > 0 && loanMs <= latestDistMs) {
-          return acc; // Prior cycle interest, already accounted for
-        }
+    const totalRealizedInterest = rawLoans.reduce((acc, l: any) => {
+      if (l.status === 'completed' || l.status === 'approved' || l.status === 'active') {
         return acc + (Number(l.interestAmount) || 0);
       }
       return acc;
     }, 0);
 
-    // Active cycle approved expenses (expenses approved strictly after latest completed distribution)
-    const cycleApprovedExpenses = rawExpenses.reduce((acc, e: any) => {
-      if (e.status === 'approved') {
-        const expMs = parseDateMs(e.approvedAt || e.createdAt || e.expenseDate);
-        if (latestDistMs > 0 && expMs > 0 && expMs <= latestDistMs) {
-          return acc; // Prior cycle expense, already settled or accounted for
-        }
+    const totalApprovedExpenses = rawExpenses.reduce((acc, e: any) => {
+      if (e.status === 'approved' || e.status === 'settled') {
         return acc + (Number(e.amount) || 0);
       }
       return acc;
     }, 0);
 
-    // Cycle Distributable Interest (Current cycle interest minus current cycle expenses)
-    const cycleDistributableInterest = Math.max(0, cycleRealizedInterest - cycleApprovedExpenses);
+    const netProfit = Math.max(0, totalRealizedInterest - totalApprovedExpenses);
 
-    const lifetimeDistributedInterest = (distributionsSnap?.docs || []).reduce((acc, d: any) => {
-      return acc + (Number(d.data()?.amountDistributed) || 0);
-    }, 0) || rawLogs.reduce((acc, log: any) => {
-      if (log.action === 'ALLOCATE_INTEREST') {
+    const interimExitDistributed = rawLogs.reduce((acc, log: any) => {
+      if (log.action === 'ALLOCATE_INTEREST' && log.details?.interimExitPayout) {
         return acc + (Number(log.details?.totalDistributed) || 0);
       }
       return acc;
     }, 0);
 
-    const totalRealizedInterest = cycleRealizedInterest;
-    const totalApprovedExpenses = cycleApprovedExpenses;
-    const netProfit = cycleDistributableInterest;
-    const availableUndistributedInterest = cycleDistributableInterest;
+    const distributionsDocs = distributionsSnap?.docs || [];
+    const lifetimeDistributedInterest = distributionsDocs.length > 0
+      ? distributionsDocs.reduce((acc, d: any) => {
+          const data = d.data();
+          return acc + (Number(data?.amountDistributed || data?.totalInterestToDistribute || data?.amount) || 0);
+        }, 0) + interimExitDistributed
+      : rawLogs.reduce((acc, log: any) => {
+          if (log.action === 'ALLOCATE_INTEREST') {
+            return acc + (Number(log.details?.totalDistributed) || 0);
+          }
+          return acc;
+        }, 0);
+
+    const availableUndistributedInterest = Math.max(0, netProfit - lifetimeDistributedInterest);
 
     let totalVerifiedSavings = 0;
     const saverSet = new Set<string>();

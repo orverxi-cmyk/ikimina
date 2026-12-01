@@ -53,11 +53,19 @@ async function getInstitutionalLendingPool(db) {
     const settings = settingsSnap.data() || {};
     const maxLendingPoolPercentage = Number(settings.maxLendingPoolPercentage) || 90;
     const currency = settings.currency || 'RWF';
-    // 1. Total verified savings
-    const contribsSnap = await db.collection('contributions').where('status', '==', 'verified').get();
+    // 1. Total verified savings & paid-out exited savings (to avoid double-deducting exited savings)
+    const contribsSnap = await db.collection('contributions').where('status', 'in', ['verified', 'paid_out']).get();
     let totalVerifiedSavings = 0;
+    let totalPaidOutSavings = 0;
     contribsSnap.forEach(d => {
-        totalVerifiedSavings += Number(d.data().amount) || 0;
+        const c = d.data();
+        const amt = Number(c.amount) || 0;
+        if (c.status === 'verified') {
+            totalVerifiedSavings += amt;
+        }
+        else if (c.status === 'paid_out') {
+            totalPaidOutSavings += amt;
+        }
     });
     // 2. Total loan interests & Active loan balance
     const loansSnap = await db.collection('loans').get();
@@ -72,8 +80,8 @@ async function getInstitutionalLendingPool(db) {
             currentActiveLoanBalance += Number(l.balance) || 0;
         }
     });
-    // 3. Approved operating expenses
-    const expensesSnap = await db.collection('expenses').where('status', '==', 'approved').get();
+    // 3. Approved & settled operating expenses
+    const expensesSnap = await db.collection('expenses').where('status', 'in', ['approved', 'settled']).get();
     let totalApprovedExpenses = 0;
     expensesSnap.forEach(d => {
         totalApprovedExpenses += Number(d.data().amount) || 0;
@@ -91,11 +99,11 @@ async function getInstitutionalLendingPool(db) {
         const p = d.data();
         totalPayoffAmount += Number(p.totalPayout || p.amount) || 0;
     });
-    // 5. Net Total Assets (Cash payouts excluded; capitalized interest in savings + retained undistributed profit)
+    // 5. Net Total Assets (Cash payouts excluded; capitalized interest in savings + retained undistributed profit; avoids double-deducting paid_out savings)
     const netProfitAfterExpenses = Math.max(0, totalLoanInterests - totalApprovedExpenses);
     const undistributedYield = Math.max(0, netProfitAfterExpenses - totalInterestDistributed);
     const grossCapital = totalVerifiedSavings + totalLoanInterests;
-    const netTotalAssets = Math.max(0, totalVerifiedSavings + undistributedYield - totalPayoffAmount);
+    const netTotalAssets = Math.max(0, (totalVerifiedSavings + totalPaidOutSavings) + undistributedYield - totalPayoffAmount);
     // 6. Max Lending Pool & Available Capacity
     const maxLendingPool = Math.round((netTotalAssets * maxLendingPoolPercentage) / 100);
     const availableLendingPool = Math.max(0, maxLendingPool - currentActiveLoanBalance);

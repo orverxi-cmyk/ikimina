@@ -96,10 +96,10 @@ export default function ApprovedOperationsPage() {
   ) : null, [firestore, isAuthorized]);
   const { data: approvedLoansSnap, loading: loadingLoans } = useCollection(approvedLoansQuery);
 
-  // Fetch approved expenses
+  // Fetch approved and settled expenses
   const approvedExpensesQuery = useMemoFirebase(() => isAuthorized ? query(
     collection(firestore, 'expenses'),
-    where('status', '==', 'approved'),
+    where('status', 'in', ['approved', 'settled']),
     limit(200)
   ) : null, [firestore, isAuthorized]);
   const { data: approvedExpensesSnap, loading: loadingExpenses } = useCollection(approvedExpensesQuery);
