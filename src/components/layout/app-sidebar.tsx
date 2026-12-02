@@ -24,7 +24,9 @@ import {
   CheckCircle2,
   Layers,
   Coins,
+  Bell,
 } from 'lucide-react';
+import { useAdminMenuCounts } from '@/hooks/use-admin-menu-counts';
 import { cn } from '@/lib/utils';
 import { useUser } from '@/firebase/auth/use-user';
 import { useDoc, useMemoFirebase } from '@/firebase/firestore/hooks';
@@ -193,24 +195,48 @@ export function AppSidebar() {
               <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-3 mb-1.5">
                 {isSuperAdmin ? 'Management & Controls' : 'Administrative Tools'}
               </p>
-              {adminItems.map((item) => {
-                const isActive = pathname === item.href;
-                return (
-                  <Link
-                    key={`${item.href}-${item.label}`}
-                    href={item.href}
-                    className={cn(
-                      'flex items-center gap-3 rounded-[10px] px-3.5 py-2 text-xs font-bold transition-all duration-200',
-                      isActive
-                        ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]'
-                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                    )}
-                  >
-                    <item.icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                );
-              })}
+              {(() => {
+                const adminCounts = useAdminMenuCounts(adminItems.length > 0);
+                return adminItems.map((item) => {
+                  const isActive = pathname === item.href;
+                  const badgeCount =
+                    item.href === '/admin/approvals'
+                      ? adminCounts.approvals
+                      : item.href === '/admin/expenses'
+                      ? adminCounts.expenses
+                      : item.href === '/admin/final-payouts'
+                      ? adminCounts.finalPayouts
+                      : 0;
+                  return (
+                    <Link
+                      key={`${item.href}-${item.label}`}
+                      href={item.href}
+                      className={cn(
+                        'flex items-center gap-3 rounded-[10px] px-3.5 py-2 text-xs font-bold transition-all duration-200',
+                        isActive
+                          ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      )}
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                      {badgeCount > 0 && (
+                        <span
+                          className={cn(
+                            'ml-auto flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none shrink-0',
+                            isActive
+                              ? 'bg-primary-foreground/20 text-primary-foreground'
+                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          )}
+                        >
+                          <Bell className="h-3 w-3 animate-pulse" />
+                          {badgeCount}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                });
+              })()}
             </div>
           )}
 
