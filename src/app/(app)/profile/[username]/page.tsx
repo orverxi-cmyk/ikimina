@@ -432,7 +432,7 @@ export default function ProfilePage() {
             {canViewAccountTab && (
               <TabsTrigger 
                 value="account" 
-                className="whitespace-nowrap shrink-0 px-3 sm:px-4 text-xs font-semibold text-destructive hover:text-destructive data-[state=active]:bg-destructive data-[state=active]:text-destructive-foreground"
+                className="whitespace-nowrap shrink-0 px-3 sm:px-4 text-xs font-semibold data-[state=active]:bg-destructive data-[state=active]:text-destructive-foreground"
               >
                 <UserX className="mr-1.5 sm:mr-2 h-4 w-4" /> {isOwnProfile ? "Delete Account" : "Account & Deletion"}
               </TabsTrigger>
