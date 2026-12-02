@@ -29,6 +29,7 @@ export function AvatarUpload({
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [status, setStatus] = useState<'idle' | 'uploading' | 'saving' | 'done' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -45,6 +46,23 @@ export function AvatarUpload({
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const isHeicOrHeif =
+      /\.(heic|heif)$/i.test(file.name) ||
+      file.type === 'image/heic' ||
+      file.type === 'image/heif';
+    if (isHeicOrHeif) {
+      const msg = 'HEIC/HEIF photos are not supported by web browsers. Please upload a JPG, PNG, or WebP image.';
+      setErrorMsg(msg);
+      setStatus('error');
+      toast({
+        variant: "destructive",
+        title: "Unsupported image format",
+        description: msg,
+      });
+      e.target.value = '';
+      return;
+    }
 
     if (!file.type.startsWith('image/')) {
       const msg = 'Please select a valid image file.';
@@ -70,6 +88,7 @@ export function AvatarUpload({
     }
 
     const objectUrl = URL.createObjectURL(file);
+    setImgError(false);
     setPreview(objectUrl);
     setErrorMsg(null);
     setStatus('uploading');
@@ -174,7 +193,7 @@ export function AvatarUpload({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp,image/gif"
         className="hidden"
         onChange={handleFileChange}
         disabled={isBusy}
@@ -194,11 +213,12 @@ export function AvatarUpload({
         title="Click to change your profile photo"
         style={{ width: size, height: size }}
       >
-        {photoSrc ? (
+        {photoSrc && !imgError ? (
           <img
             src={photoSrc}
             alt={displayName ?? 'Avatar'}
             className="w-full h-full object-cover"
+            onError={() => setImgError(true)}
           />
         ) : (
           <span

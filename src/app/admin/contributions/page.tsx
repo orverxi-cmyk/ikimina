@@ -104,8 +104,8 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
   reviewed:         { label: 'Reviewed — Ready for Approval', color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-400/30' },
   pending_approval: { label: 'Awaiting Admin Approval', color: 'bg-violet-500/10 text-violet-700 dark:text-violet-400 border-violet-400/30' },
   revision_requested: { label: 'Revision Needed',      color: 'bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-400/30' },
-  approved:         { label: 'Approved & Committed',   color: 'bg-green-600/10 text-green-700 dark:text-green-400 border-green-500/30' },
-  verified:         { label: 'Approved & Committed',   color: 'bg-green-600/10 text-green-700 dark:text-green-400 border-green-500/30' },
+  approved:         { label: 'Approved',   color: 'bg-green-600/10 text-green-700 dark:text-green-400 border-green-500/30' },
+  verified:         { label: 'Approved',   color: 'bg-green-600/10 text-green-700 dark:text-green-400 border-green-500/30' },
   rejected:         { label: 'Rejected',                color: 'bg-red-500/10 text-red-700 dark:text-red-400 border-red-400/30' },
   reversed:         { label: 'Reversed',                color: 'bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-400/30' },
 };

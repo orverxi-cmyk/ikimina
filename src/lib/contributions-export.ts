@@ -49,8 +49,8 @@ export function formatStatusLabel(status?: string): string {
     reviewed: 'Reviewed — Pending Approval',
     pending_approval: 'Awaiting Executive Approval',
     revision_requested: 'Revision Requested',
-    approved: 'Approved & Committed',
-    verified: 'Approved & Committed',
+    approved: 'Approved',
+    verified: 'Approved',
     rejected: 'Rejected',
     reversed: 'Reversed',
   };
