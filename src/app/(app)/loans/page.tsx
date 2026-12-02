@@ -60,7 +60,7 @@ import { collection, query, doc, orderBy, where, Timestamp } from 'firebase/fire
 import { useFirestore, useFirebaseApp } from '@/firebase/provider';
 import { useUser } from '@/firebase/auth/use-user';
 import { useToast } from '@/hooks/use-toast';
-import { format, isPast } from 'date-fns';
+import { format, isPast, isSameMonth } from 'date-fns';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { 
   recordRepaymentAction, 
@@ -393,6 +393,69 @@ function LoansPageContent() {
     });
     return missed;
   }, [loans]);
+
+  const portfolioSummary = useMemo(() => {
+    const now = new Date();
+    const disbursedLoans = loans.filter(
+      (l: any) => l.status === 'approved' || l.status === 'completed' || l.status === 'active'
+    );
+    const cumulativeLoanAmount = disbursedLoans.reduce(
+      (sum: number, l: any) => sum + (Number(l.amount) || 0),
+      0
+    );
+
+    const activeFacilities = loans.filter(
+      (l: any) => (l.status === 'approved' || l.status === 'active') && (Number(l.balance) || 0) > 0
+    );
+    const activeLoanAmount = activeFacilities.reduce(
+      (sum: number, l: any) => sum + (Number(l.balance) || 0),
+      0
+    );
+
+    let currentMonthInstallmentDue = 0;
+    let currentMonthInstallmentScheduled = 0;
+    let currentMonthDueCount = 0;
+
+    disbursedLoans.forEach((loan: any) => {
+      if (!Array.isArray(loan.amortization)) return;
+      const isLoanActive = loan.status === 'approved' || loan.status === 'active';
+      loan.amortization.forEach((inst: any) => {
+        const dueDate = parseSafeDate(inst.dueDate);
+        if (!dueDate || !isSameMonth(dueDate, now)) return;
+
+        const target = Number(inst.amount) || 0;
+        const paid = Number(inst.paidAmount) || (inst.status === 'paid' ? target : 0);
+        const remaining = inst.remainingAmount !== undefined
+          ? Number(inst.remainingAmount)
+          : Math.max(0, target - paid);
+        const isFullyPaid = inst.status === 'paid' || remaining <= 0;
+
+        currentMonthInstallmentScheduled += target;
+        if (isLoanActive && !isFullyPaid) {
+          currentMonthInstallmentDue += remaining;
+          currentMonthDueCount += 1;
+        }
+      });
+    });
+
+    const totalArrearsAmount = missedInstallments.reduce(
+      (sum: number, inst: any) => sum + (Number(inst.remainingAmount) || 0),
+      0
+    );
+
+    return {
+      cumulativeLoanAmount,
+      cumulativeLoanCount: disbursedLoans.length,
+      activeLoanAmount,
+      activeLoanCount: activeFacilities.length,
+      currentMonthInstallmentDue,
+      currentMonthInstallmentScheduled,
+      currentMonthDueCount,
+      currentMonthLabel: format(now, 'MMMM yyyy'),
+      totalArrearsAmount,
+      totalArrearsCount: missedInstallments.length,
+    };
+  }, [loans, missedInstallments]);
 
   const interestSummary = useMemo(() => {
     const gained = userData?.accruedInterest || 0;
@@ -923,6 +986,73 @@ function LoansPageContent() {
           >
             View in History
           </Button>
+        </div>
+      )}
+
+      {isManagement && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 w-full">
+          {[
+            {
+              label: 'Cumulative Loan Amount',
+              value: formatCurrency(portfolioSummary.cumulativeLoanAmount, currency),
+              subtext: `${portfolioSummary.cumulativeLoanCount} disbursed ${portfolioSummary.cumulativeLoanCount === 1 ? 'facility' : 'facilities'}`,
+              icon: Landmark,
+              color: 'text-indigo-600 dark:text-indigo-400',
+              bg: 'bg-indigo-500/10 dark:bg-indigo-500/20',
+            },
+            {
+              label: 'Active Loan Amount',
+              value: formatCurrency(portfolioSummary.activeLoanAmount, currency),
+              subtext: `${portfolioSummary.activeLoanCount} active ${portfolioSummary.activeLoanCount === 1 ? 'loan' : 'loans'} outstanding`,
+              icon: TrendingUp,
+              color: 'text-blue-600 dark:text-blue-400',
+              bg: 'bg-blue-500/10 dark:bg-blue-500/20',
+            },
+            {
+              label: 'Installment To Pay (Current Month)',
+              value: formatCurrency(portfolioSummary.currentMonthInstallmentDue, currency),
+              subtext: `${portfolioSummary.currentMonthLabel} • ${portfolioSummary.currentMonthDueCount} due (of ${formatCurrency(portfolioSummary.currentMonthInstallmentScheduled, currency)})`,
+              icon: Calendar,
+              color: 'text-emerald-600 dark:text-emerald-400',
+              bg: 'bg-emerald-500/10 dark:bg-emerald-500/20',
+            },
+            {
+              label: 'Total Arrears (Cumulative)',
+              value: formatCurrency(portfolioSummary.totalArrearsAmount, currency),
+              subtext: `${portfolioSummary.totalArrearsCount} overdue ${portfolioSummary.totalArrearsCount === 1 ? 'installment' : 'installments'}`,
+              icon: AlertTriangle,
+              color: portfolioSummary.totalArrearsAmount > 0 ? 'text-destructive' : 'text-emerald-600 dark:text-emerald-400',
+              bg: portfolioSummary.totalArrearsAmount > 0 ? 'bg-destructive/10 dark:bg-destructive/20' : 'bg-emerald-500/10 dark:bg-emerald-500/20',
+              isAlert: portfolioSummary.totalArrearsAmount > 0,
+            },
+          ].map((kpi) => (
+            <Card key={kpi.label} className="border border-border/80 rounded-xl shadow-2xs bg-card hover:border-primary/30 transition-all duration-200">
+              <CardContent className="p-3.5 sm:p-4 flex flex-col justify-between h-full space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-muted-foreground leading-snug">
+                    {kpi.label}
+                  </span>
+                  <div className={cn('p-1.5 sm:p-2 rounded-lg shrink-0', kpi.bg)}>
+                    <kpi.icon className={cn('h-3.5 w-3.5 sm:h-4 sm:w-4', kpi.color)} />
+                  </div>
+                </div>
+                <div className="space-y-0.5">
+                  <p
+                    data-stat-value="true"
+                    className={cn(
+                      'text-sm sm:text-base font-bold tracking-tight whitespace-nowrap overflow-hidden text-ellipsis',
+                      kpi.isAlert ? 'text-destructive' : 'text-foreground'
+                    )}
+                  >
+                    {loadingLoans ? '...' : kpi.value}
+                  </p>
+                  <p className="text-[10px] sm:text-[11px] font-medium text-muted-foreground truncate">
+                    {kpi.subtext}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       )}
 
