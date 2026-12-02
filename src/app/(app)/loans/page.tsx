@@ -412,6 +412,17 @@ function LoansPageContent() {
       0
     );
 
+    const repaidFacilities = disbursedLoans.filter(
+      (l: any) => l.status === 'completed' || (Number(l.balance) || 0) <= 0
+    );
+    const repaidLoansAmount = disbursedLoans.reduce((sum: number, l: any) => {
+      const totalPayable = l.interestType === 'afterward'
+        ? (Number(l.amount) || 0) + (Number(l.interestAmount) || 0)
+        : (Number(l.amount) || 0);
+      const currentBalance = l.status === 'completed' ? 0 : Math.max(0, Number(l.balance) || 0);
+      return sum + Math.max(0, totalPayable - currentBalance);
+    }, 0);
+
     let currentMonthInstallmentDue = 0;
     let currentMonthInstallmentScheduled = 0;
     let currentMonthDueCount = 0;
@@ -448,6 +459,8 @@ function LoansPageContent() {
       cumulativeLoanCount: disbursedLoans.length,
       activeLoanAmount,
       activeLoanCount: activeFacilities.length,
+      repaidLoansAmount,
+      repaidLoansCount: repaidFacilities.length,
       currentMonthInstallmentDue,
       currentMonthInstallmentScheduled,
       currentMonthDueCount,
@@ -990,7 +1003,7 @@ function LoansPageContent() {
       )}
 
       {isManagement && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 w-full">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 w-full">
           {[
             {
               label: 'Cumulative Loan Amount',
@@ -1007,6 +1020,14 @@ function LoansPageContent() {
               icon: TrendingUp,
               color: 'text-blue-600 dark:text-blue-400',
               bg: 'bg-blue-500/10 dark:bg-blue-500/20',
+            },
+            {
+              label: 'Repaid Loans',
+              value: formatCurrency(portfolioSummary.repaidLoansAmount, currency),
+              subtext: `${portfolioSummary.repaidLoansCount} settled • ${allVerifiedRepayments.length} verified ${allVerifiedRepayments.length === 1 ? 'payment' : 'payments'}`,
+              icon: CheckCircle2,
+              color: 'text-teal-600 dark:text-teal-400',
+              bg: 'bg-teal-500/10 dark:bg-teal-500/20',
             },
             {
               label: 'Installment To Pay (Current Month)',
