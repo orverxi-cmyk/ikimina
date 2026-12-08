@@ -509,7 +509,7 @@ export default function ApprovalsHubPage() {
   const isSlipInitiatedByCurrentUser = (slip: any) => Boolean(user && slip && (slip.memberId === user.uid || slip.recordedBy === user.uid));
   const isLoanInitiatedByCurrentUser = (loan: any) => Boolean(user && loan && loan.memberId === user.uid);
   const isRepaymentInitiatedByCurrentUser = (rep: any) => Boolean(user && rep && (rep.memberId === user.uid || rep.submittedBy === user.uid));
-  const isExpenseInitiatedByCurrentUser = (exp: any) => Boolean(user && exp && (exp.recordedBy === user.uid || exp.createdBy === user.uid));
+  const isExpenseInitiatedByCurrentUser = (exp: any) => Boolean(user && exp && (exp.lodgedBy === user.uid || exp.recordedBy === user.uid || exp.createdBy === user.uid));
   const isInterestInitiatedByCurrentUser = (req: any) => Boolean(user && req && req.initiatedBy === user.uid);
   const isMemberBatchInitiatedByCurrentUser = (batch: any) => Boolean(user && batch && batch.initiatedBy === user.uid);
 
@@ -1788,7 +1788,7 @@ export default function ApprovalsHubPage() {
                               <Badge variant="outline" className="text-[9px] uppercase font-bold">{exp.category || 'General'}</Badge>
                             </TableCell>
                             <TableCell className="px-4 py-3 text-xs">
-                              <div className="font-semibold"><MemberNameLink memberId={exp.recordedBy} name={exp.recordedByName || getMemberName(exp.recordedBy)} /></div>
+                              <div className="font-semibold"><MemberNameLink memberId={exp.lodgedBy || exp.recordedBy} name={exp.lodgedByName || exp.recordedByName || getMemberName(exp.lodgedBy || exp.recordedBy)} /></div>
                               {isSelf && (
                                 <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[8px] font-bold">
                                   Initiated by you
@@ -3014,7 +3014,7 @@ export default function ApprovalsHubPage() {
             </div>
             <div className="flex justify-between py-1 border-b">
               <span className="text-muted-foreground">Recorded By:</span>
-              <span className="font-semibold">{inspectExpense?.recordedByName || getMemberName(inspectExpense?.recordedBy)}</span>
+              <span className="font-semibold">{inspectExpense?.lodgedByName || inspectExpense?.recordedByName || getMemberName(inspectExpense?.lodgedBy || inspectExpense?.recordedBy)}</span>
             </div>
           </div>
 
