@@ -736,22 +736,31 @@ export default function ExpensesAdminPage() {
                               </Button>
                             </div>
                           ) : (
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                setSelectedExpense(exp);
-                                setIsReviewOpen(true);
-                              }}
-                              className="rounded-xl font-bold text-xs h-8 px-3 gap-1 shadow-sm"
-                            >
-                              {exp.status === 'pending_approval' ? (
-                                canApprove ? 'Authorize & Sign-Off' : 'View Details'
-                              ) : exp.status === 'pending_reviewer' ? (
-                                isComplianceReviewer ? 'Review' : 'Awaiting Reviewer'
-                              ) : (
-                                'View Details'
-                              )}
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setSelectedExpense(exp);
+                                  setIsReviewOpen(true);
+                                }}
+                                className="rounded-xl font-bold text-xs h-8 px-3 gap-1 border-primary/30 text-primary hover:bg-primary/10"
+                              >
+                                Details
+                              </Button>
+                              {(exp.status === 'pending_approval' && canApprove) || (exp.status === 'pending_reviewer' && isComplianceReviewer) ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setSelectedExpense(exp);
+                                    setIsReviewOpen(true);
+                                  }}
+                                  className="rounded-xl font-bold text-xs h-8 px-3 gap-1 shadow-sm"
+                                >
+                                  {exp.status === 'pending_approval' ? 'Authorize & Sign-Off' : 'Review'}
+                                </Button>
+                              ) : null}
+                            </div>
                           )}
                         </TableCell>
                       </TableRow>
