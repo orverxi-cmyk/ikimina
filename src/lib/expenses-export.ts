@@ -13,10 +13,6 @@ export function canExportExpenses(
   userRole?: string | null,
   userEmail?: string | null
 ): boolean {
-  if (!userRole && !userEmail) return false;
-  if (userEmail && userEmail.toLowerCase() === 'tharushyamagara@gmail.com') {
-    return true;
-  }
   if (!userRole) return false;
   const normalized = userRole.toLowerCase().trim();
   return (AUTHORIZED_EXPENSE_EXPORT_ROLES as readonly string[]).includes(normalized);

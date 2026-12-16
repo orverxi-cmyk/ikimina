@@ -119,7 +119,7 @@ export default function AdminContributionsPage() {
   const { settings } = useSettings();
   const currency = settings.currency || 'RWF';
 
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isPrimaryAdmin = false;
   const [cachedRole, setCachedRole] = useState<string | null>(null);
 
   useEffect(() => {

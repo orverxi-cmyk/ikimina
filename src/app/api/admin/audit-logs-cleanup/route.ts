@@ -55,7 +55,6 @@ async function requireSuperAdmin(request: NextRequest): Promise<NextResponse | n
     const userSnap = await admin.firestore().collection('users').doc(decoded.uid).get();
     const userData = userSnap.data();
     const isAuthorized =
-      email === 'tharushyamagara@gmail.com' ||
       decoded.admin === true ||
       userData?.isSuperAdmin === true ||
       userData?.role === 'admin';

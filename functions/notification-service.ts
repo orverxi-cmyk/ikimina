@@ -61,14 +61,6 @@ export async function notifyRoles(
         const recipientUserIds = new Set<string>();
         usersSnap.forEach(doc => recipientUserIds.add(doc.id));
 
-        if (roles.includes('admin')) {
-            const adminByEmailSnap = await db.collection('users')
-                .where('email', '==', 'tharushyamagara@gmail.com')
-                .limit(1)
-                .get();
-            adminByEmailSnap.forEach(doc => recipientUserIds.add(doc.id));
-        }
-
         const promises = Array.from(recipientUserIds).map(userId => 
             createNotification(db, { ...payload, recipientId: userId })
         );

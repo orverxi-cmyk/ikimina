@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reviewMember = exports.adminDeactivateMember = exports.adminActivateMember = exports.registerMemberSelf = exports.setMemberInitialPassword = exports.checkMemberEmailStatus = exports.rejectAccountDeletion = exports.approveAccountDeletion = exports.cancelAccountDeletionRequest = exports.requestAccountDeletion = exports.activateMemberAccount = exports.updateMemberProfile = exports.deleteMember = exports.updateUserRole = exports.approveBulkMembers = exports.reviewBulkMembers = exports.initiateBulkMembers = exports.bulkRegisterMembers = exports.registerMember = void 0;
+exports.changeSuperAdminEmail = exports.reviewMember = exports.adminDeactivateMember = exports.adminActivateMember = exports.registerMemberSelf = exports.setMemberInitialPassword = exports.checkMemberEmailStatus = exports.rejectAccountDeletion = exports.approveAccountDeletion = exports.cancelAccountDeletionRequest = exports.requestAccountDeletion = exports.activateMemberAccount = exports.updateMemberProfile = exports.deleteMember = exports.updateUserRole = exports.approveBulkMembers = exports.reviewBulkMembers = exports.initiateBulkMembers = exports.bulkRegisterMembers = exports.registerMember = void 0;
 const https_1 = require("firebase-functions/v2/https");
 const admin = __importStar(require("firebase-admin"));
 const email_service_1 = require("./email-service");
@@ -45,14 +45,13 @@ const notification_service_1 = require("./notification-service");
  * and automatically dispatches an account activation link to their email address.
  */
 exports.registerMember = (0, https_1.onCall)({ cors: true }, async (request) => {
-    var _a, _b;
+    var _a;
     if (!request.auth)
         throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
     const db = admin.firestore();
     const callerSnap = await db.collection('users').doc(request.auth.uid).get();
     const callerRole = (_a = callerSnap.data()) === null || _a === void 0 ? void 0 : _a.role;
-    const isPrimaryAdmin = ((_b = request.auth.token.email) === null || _b === void 0 ? void 0 : _b.toLowerCase()) === 'tharushyamagara@gmail.com';
-    if (callerRole !== 'admin' && callerRole !== 'senior_accountant' && callerRole !== 'accountant' && !isPrimaryAdmin) {
+    if (callerRole !== 'admin' && callerRole !== 'senior_accountant' && callerRole !== 'accountant') {
         throw new https_1.HttpsError('permission-denied', 'Only administrators, senior accountants, and accountants can register members.');
     }
     const { memberData, justification, appUrl } = request.data || {};
@@ -66,7 +65,7 @@ exports.registerMember = (0, https_1.onCall)({ cors: true }, async (request) => 
         if (!existingUserSnap.empty) {
             throw new https_1.HttpsError('already-exists', 'A member with this email address already exists.');
         }
-        const assignedRole = (callerRole === 'admin' || isPrimaryAdmin) ? (memberData.role || 'member') : 'member';
+        const assignedRole = callerRole === 'admin' ? (memberData.role || 'member') : 'member';
         const docRef = await db.collection('users').add({
             name,
             email,
@@ -147,10 +146,10 @@ exports.bulkRegisterMembers = (0, https_1.onCall)({ cors: true }, async (request
             const batch = db.batch();
             const chunk = members.slice(i * batchSize, (i + 1) * batchSize);
             chunk.forEach(m => {
-                var _a, _b;
+                var _a;
                 const userRef = db.collection('users').doc();
                 const cleanEmail = (m.email || '').toLowerCase().trim();
-                const allowedBulkRole = ((_b = (_a = request.auth) === null || _a === void 0 ? void 0 : _a.token.email) === null || _b === void 0 ? void 0 : _b.toLowerCase()) === 'tharushyamagara@gmail.com'
+                const allowedBulkRole = ((_a = adminSnap.data()) === null || _a === void 0 ? void 0 : _a.role) === 'admin'
                     ? (['member', 'accountant', 'senior_accountant', 'reviewer', 'auditor', 'management', 'admin'].includes(m.role) ? m.role : 'member')
                     : 'member';
                 batch.set(userRef, {
@@ -1435,5 +1434,56 @@ exports.reviewMember = (0, https_1.onCall)({ cors: true }, async (request) => {
         timestamp: admin.firestore.FieldValue.serverTimestamp()
     });
     return { success: true, memberId, status: 'reviewed' };
+});
+/**
+ * Allows the logged-in Super Admin (role === 'admin') to update their own login email
+ * in both Firebase Auth and Firestore, and records an audit log entry.
+ */
+exports.changeSuperAdminEmail = (0, https_1.onCall)({ cors: true }, async (request) => {
+    if (!request.auth)
+        throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
+    const db = admin.firestore();
+    const uid = request.auth.uid;
+    const callerSnap = await db.collection('users').doc(uid).get();
+    const callerData = callerSnap.data();
+    if ((callerData === null || callerData === void 0 ? void 0 : callerData.role) !== 'admin') {
+        throw new https_1.HttpsError('permission-denied', 'Only an Administrator can change the Super Admin email.');
+    }
+    const { newEmail } = request.data || {};
+    const normalizedEmail = typeof newEmail === 'string' ? newEmail.trim().toLowerCase() : '';
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!normalizedEmail || !emailRegex.test(normalizedEmail)) {
+        throw new https_1.HttpsError('invalid-argument', 'Please provide a valid email address.');
+    }
+    if (normalizedEmail === ((callerData === null || callerData === void 0 ? void 0 : callerData.email) || '').trim().toLowerCase()) {
+        throw new https_1.HttpsError('invalid-argument', 'New email must be different from your current email.');
+    }
+    // Ensure no other user already uses this email
+    const existingSnap = await db.collection('users').where('email', '==', normalizedEmail).limit(1).get();
+    if (!existingSnap.empty && existingSnap.docs[0].id !== uid) {
+        throw new https_1.HttpsError('already-exists', 'Another account is already registered with that email address.');
+    }
+    try {
+        await admin.auth().updateUser(uid, { email: normalizedEmail, emailVerified: true });
+    }
+    catch (authErr) {
+        if ((authErr === null || authErr === void 0 ? void 0 : authErr.code) === 'auth/email-already-exists') {
+            throw new https_1.HttpsError('already-exists', 'That email address is already in use by another Firebase Auth account.');
+        }
+        throw new https_1.HttpsError('internal', (authErr === null || authErr === void 0 ? void 0 : authErr.message) || 'Failed to update authentication email.');
+    }
+    const oldEmail = (callerData === null || callerData === void 0 ? void 0 : callerData.email) || request.auth.token.email || '';
+    await db.collection('users').doc(uid).update({
+        email: normalizedEmail,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    await db.collection('audit_logs').add({
+        adminId: uid,
+        action: 'CHANGE_SUPER_ADMIN_EMAIL',
+        justification: `Super Admin email changed from ${oldEmail} to ${normalizedEmail}`,
+        details: { uid, oldEmail, newEmail: normalizedEmail },
+        timestamp: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return { success: true, email: normalizedEmail };
 });
 //# sourceMappingURL=user-management.js.map

@@ -1095,6 +1095,20 @@ export async function updateMemberProfileAction(targetUserId: string, data: { na
 }
 
 /**
+ * Updates the logged-in Super Admin's login email in Firebase Auth and Firestore.
+ */
+export async function changeSuperAdminEmailAction(newEmail: string) {
+  const functions = getFinanceFunctions();
+  const fn = httpsCallable<{ newEmail: string }, { success: boolean; email: string }>(functions, 'changeSuperAdminEmail');
+  try {
+    const result = await fn({ newEmail });
+    return result.data;
+  } catch (error: any) {
+    throw formatFinanceActionError(error, 'Failed to update Super Admin email');
+  }
+}
+
+/**
  * Activates an invited member's account via Cloud Functions.
  */
 export async function activateMemberAccountAction(memberDocId: string) {

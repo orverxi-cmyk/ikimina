@@ -75,7 +75,7 @@ export default function ReportsPage() {
 
   const role = userData?.role || 'member';
   const isAdmin = role === 'admin';
-  const isSuperAdmin = userData?.isSuperAdmin === true || user?.email === 'tharushyamagara@gmail.com';
+  const isSuperAdmin = userData?.isSuperAdmin === true || role === 'admin';
   const isAuthorized = role === 'admin' || role === 'management' || role === 'auditor' || role === 'senior_accountant' || role === 'reviewer';
 
   const membersQuery = useMemoFirebase(() => {
@@ -292,7 +292,7 @@ export default function ReportsPage() {
     try {
       const result: any = await resetFinancialDataAction({ 
         justification: resetJustification,
-        adminEmail: user?.email || 'tharushyamagara@gmail.com'
+        adminEmail: user?.email || ''
       });
 
       toast({ 

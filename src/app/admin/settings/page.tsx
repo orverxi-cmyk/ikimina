@@ -11,15 +11,15 @@ import { useDoc, useCollection, useMemoFirebase } from '@/firebase/firestore/hoo
 import { doc, collection, query, orderBy } from 'firebase/firestore';
 import { useFirestore } from '@/firebase/provider';
 import { useUser } from '@/firebase/auth/use-user';
-import { 
-  ShieldCheck, 
-  Loader2, 
-  Save, 
-  Percent, 
-  Wallet, 
-  Info, 
-  Globe, 
-  Scale, 
+import {
+  ShieldCheck,
+  Loader2,
+  Save,
+  Percent,
+  Wallet,
+  Info,
+  Globe,
+  Scale,
   AlertTriangle,
   Trash2,
   AlertOctagon,
@@ -41,23 +41,25 @@ import {
   EyeOff,
   Server
 } from 'lucide-react';
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogDescription, 
-  DialogFooter, 
-  DialogHeader, 
-  DialogTitle 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
 } from "@/components/ui/dialog";
 import { Badge } from '@/components/ui/badge';
-import { 
-  updateFinancialSettingsAction, 
-  resetFinancialDataAction, 
+import {
+  updateFinancialSettingsAction,
+  resetFinancialDataAction,
   initiateInterestDistributionAction,
   getEmailSettingsAction,
   updateEmailSettingsAction,
-  testEmailSettingsAction
+  testEmailSettingsAction,
+  changeSuperAdminEmailAction,
 } from '@/lib/finance-client';
+import { getAuth, signOut } from 'firebase/auth';
 import { useToast } from '@/hooks/use-toast';
 import { useSettings } from '@/context/settings-context';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -73,11 +75,14 @@ export default function AdminSettingsPage() {
   const { user } = useUser();
   const { settings, loading: settingsLoading, refreshSettings } = useSettings();
   const currency = settings.currency || 'RWF';
-  
+
   const userRef = useMemoFirebase(() => user ? doc(firestore, 'users', user.uid) : null, [user]);
   const { data: userData, loading: userLoading } = useDoc(userRef);
 
   const [isUpdating, setIsUpdating] = useState(false);
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [confirmAdminEmail, setConfirmAdminEmail] = useState('');
+  const [isUpdatingEmail, setIsUpdatingEmail] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState<string>('RWF');
   const [interestModel, setInterestModel] = useState<string>('one-off');
   const [interestType, setInterestType] = useState<string>('immediate');
@@ -173,11 +178,11 @@ export default function AdminSettingsPage() {
     const lifetimeDistributedInterest = rawDistributions.length > 0
       ? rawDistributions.reduce((acc, d: any) => acc + (Number(d.amountDistributed || d.totalInterestToDistribute || d.amount) || 0), 0) + interimExitDistributed
       : rawLogs.reduce((acc, log: any) => {
-          if (log.action === 'ALLOCATE_INTEREST') {
-            return acc + (Number(log.details?.totalDistributed) || 0);
-          }
-          return acc;
-        }, 0);
+        if (log.action === 'ALLOCATE_INTEREST') {
+          return acc + (Number(log.details?.totalDistributed) || 0);
+        }
+        return acc;
+      }, 0);
 
     const netProfit = Math.max(0, totalRealizedInterest - totalApprovedExpenses);
     const availableUndistributedInterest = Math.max(0, netProfit - lifetimeDistributedInterest);
@@ -217,7 +222,7 @@ export default function AdminSettingsPage() {
   }, [settings]);
 
   const isAdmin = userData?.role === 'admin';
-  const isSuperAdmin = userData?.isSuperAdmin === true || user?.email === 'tharushyamagara@gmail.com';
+  const isSuperAdmin = userData?.isSuperAdmin === true || userData?.role === 'admin';
   const isAccountant = userData?.role === 'accountant' || userData?.role === 'senior_accountant';
 
   const parsedDistributeAmount = Number(distributeAmountInput) || 0;
@@ -270,7 +275,7 @@ export default function AdminSettingsPage() {
             setWipeScriptExists(data.scriptExists);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [isSuperAdmin, user]);
 
@@ -471,16 +476,16 @@ export default function AdminSettingsPage() {
     const justification = formData.get('justification') as string;
 
     try {
-      await updateFinancialSettingsAction({ 
+      await updateFinancialSettingsAction({
         currency: selectedCurrency,
-        loanInterestRate, 
+        loanInterestRate,
         interestModel,
         interestType,
-        contributionInterestRate, 
-        maxLoanPercentage, 
+        contributionInterestRate,
+        maxLoanPercentage,
         maxLendingPoolPercentage,
         maxRepaymentPeriod,
-        minLoanAmount, 
+        minLoanAmount,
         penaltyRate,
         depositBankName: depositBankNameVal,
         depositAccountNumber: depositAccountNumberVal,
@@ -490,7 +495,7 @@ export default function AdminSettingsPage() {
         termsOfService: termsOfServiceVal,
         privacyPolicy: privacyPolicyVal,
         copyrightNotice: copyrightNoticeVal,
-        justification 
+        justification
       });
       await refreshSettings();
       toast({ title: "Settings Updated", description: "Financial policies and platform identity updated successfully." });
@@ -509,19 +514,19 @@ export default function AdminSettingsPage() {
     }
 
     if (resetConfirmationText.trim() !== 'RESET FINANCIAL DATA') {
-      toast({ 
-        variant: "destructive", 
-        title: "Confirmation Required", 
-        description: 'Please type "RESET FINANCIAL DATA" exactly to confirm.' 
+      toast({
+        variant: "destructive",
+        title: "Confirmation Required",
+        description: 'Please type "RESET FINANCIAL DATA" exactly to confirm.'
       });
       return;
     }
 
     if (!resetJustification.trim()) {
-      toast({ 
-        variant: "destructive", 
-        title: "Justification Required", 
-        description: "An audit justification is required." 
+      toast({
+        variant: "destructive",
+        title: "Justification Required",
+        description: "An audit justification is required."
       });
       return;
     }
@@ -529,24 +534,24 @@ export default function AdminSettingsPage() {
     setIsResetting(true);
 
     try {
-      const result: any = await resetFinancialDataAction({ 
+      const result: any = await resetFinancialDataAction({
         justification: resetJustification,
-        adminEmail: user?.email || 'tharushyamagara@gmail.com'
+        adminEmail: user?.email || ''
       });
 
-      toast({ 
-        title: "Financial Ledger Reset to 0", 
-        description: `Successfully wiped ${result?.summary?.contributionsDeleted || 0} contributions, ${result?.summary?.loansDeleted || 0} loans, ${result?.summary?.finalPayoutsDeleted || 0} account closures, ${result?.summary?.campaignRequestsDeleted || 0} payout campaigns, ${result?.summary?.expensesDeleted || 0} operating expenses, and reset all member savings and interest balances to 0.` 
+      toast({
+        title: "Financial Ledger Reset to 0",
+        description: `Successfully wiped ${result?.summary?.contributionsDeleted || 0} contributions, ${result?.summary?.loansDeleted || 0} loans, ${result?.summary?.finalPayoutsDeleted || 0} account closures, ${result?.summary?.campaignRequestsDeleted || 0} payout campaigns, ${result?.summary?.expensesDeleted || 0} operating expenses, and reset all member savings and interest balances to 0.`
       });
 
       setIsResetDialogOpen(false);
       setResetConfirmationText('');
       setResetJustification('');
     } catch (error: any) {
-      toast({ 
-        variant: "destructive", 
-        title: "Reset Operation Failed", 
-        description: error.message || 'An error occurred while resetting financial records.' 
+      toast({
+        variant: "destructive",
+        title: "Reset Operation Failed",
+        description: error.message || 'An error occurred while resetting financial records.'
       });
     } finally {
       setIsResetting(false);
@@ -700,12 +705,12 @@ export default function AdminSettingsPage() {
                 <div className="grid gap-6 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label className="flex items-center gap-1 font-bold">Member Borrowing Power (%) <Percent className="h-3 w-3 text-primary" /></Label>
-                    <Input 
-                      name="maxLoanPercentage" 
-                      type="number" 
-                      step="1" 
-                      defaultValue={settings.maxLoanPercentage ?? 200} 
-                      required 
+                    <Input
+                      name="maxLoanPercentage"
+                      type="number"
+                      step="1"
+                      defaultValue={settings.maxLoanPercentage ?? 200}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none font-bold"
                     />
                     <p className="text-[10px] text-muted-foreground leading-tight">
@@ -715,14 +720,14 @@ export default function AdminSettingsPage() {
 
                   <div className="space-y-2">
                     <Label className="flex items-center gap-1 font-bold text-primary">Lending Pool Ceiling (% of Total Assets) <Percent className="h-3 w-3 text-primary" /></Label>
-                    <Input 
-                      name="maxLendingPoolPercentage" 
-                      type="number" 
-                      step="1" 
+                    <Input
+                      name="maxLendingPoolPercentage"
+                      type="number"
+                      step="1"
                       min="1"
                       max="100"
-                      defaultValue={settings.maxLendingPoolPercentage ?? 90} 
-                      required 
+                      defaultValue={settings.maxLendingPoolPercentage ?? 90}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none font-bold text-primary"
                     />
                     <p className="text-[10px] text-muted-foreground leading-tight">
@@ -734,11 +739,11 @@ export default function AdminSettingsPage() {
                 <div className="grid gap-6 md:grid-cols-2 pt-2">
                   <div className="space-y-2">
                     <Label>Min Loan Amount</Label>
-                    <Input 
-                      name="minLoanAmount" 
-                      type="number" 
-                      defaultValue={settings.minLoanAmount || 5000} 
-                      required 
+                    <Input
+                      name="minLoanAmount"
+                      type="number"
+                      defaultValue={settings.minLoanAmount || 5000}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none"
                     />
                     <p className="text-[10px] text-muted-foreground">
@@ -750,14 +755,14 @@ export default function AdminSettingsPage() {
                     <Label className="flex items-center gap-1 font-bold">
                       Max Loan Repayment Period (Months)
                     </Label>
-                    <Input 
-                      name="maxRepaymentPeriod" 
-                      type="number" 
+                    <Input
+                      name="maxRepaymentPeriod"
+                      type="number"
                       step="1"
                       min="1"
                       max="60"
-                      defaultValue={settings.maxRepaymentPeriod ?? 12} 
-                      required 
+                      defaultValue={settings.maxRepaymentPeriod ?? 12}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none font-bold"
                     />
                     <p className="text-[10px] text-muted-foreground leading-tight">
@@ -769,13 +774,13 @@ export default function AdminSettingsPage() {
                 <div className="pt-4 border-t border-border">
                   <div className="space-y-2 max-w-sm">
                     <Label className="flex items-center gap-1">Late Payment Penalty (%) <AlertTriangle className="h-3 w-3 text-foreground" /></Label>
-                    <Input 
-                      name="penaltyRate" 
-                      type="number" 
+                    <Input
+                      name="penaltyRate"
+                      type="number"
                       min="0"
-                      step="0.1" 
-                      defaultValue={settings.penaltyRate ?? 2} 
-                      required 
+                      step="0.1"
+                      defaultValue={settings.penaltyRate ?? 2}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none"
                     />
                     <p className="text-[10px] text-muted-foreground">Rate applied to installments past their due date.</p>
@@ -800,11 +805,11 @@ export default function AdminSettingsPage() {
                     <Label className="font-bold flex items-center gap-1.5">
                       <Landmark className="h-4 w-4 text-primary" /> Deposit Bank Name
                     </Label>
-                    <Input 
-                      name="depositBankName" 
+                    <Input
+                      name="depositBankName"
                       value={depositBankName}
                       onChange={(e) => setDepositBankName(e.target.value)}
-                      placeholder="e.g. Bank of Kigali, Equity Bank, I&M Bank" 
+                      placeholder="e.g. Bank of Kigali, Equity Bank, I&M Bank"
                       className="h-11 rounded-[10px] bg-muted border-none font-medium"
                     />
                     <p className="text-[10px] text-muted-foreground">The commercial bank name where members deposit funds.</p>
@@ -813,11 +818,11 @@ export default function AdminSettingsPage() {
                     <Label className="font-bold flex items-center gap-1.5">
                       <CreditCard className="h-4 w-4 text-primary" /> Deposit Account Number
                     </Label>
-                    <Input 
-                      name="depositAccountNumber" 
+                    <Input
+                      name="depositAccountNumber"
                       value={depositAccountNumber}
                       onChange={(e) => setDepositAccountNumber(e.target.value)}
-                      placeholder="e.g. 00044-01234567-89" 
+                      placeholder="e.g. 00044-01234567-89"
                       className="h-11 rounded-[10px] bg-muted border-none font-mono font-medium"
                     />
                     <p className="text-[10px] text-muted-foreground">The account number displayed below amount inputs.</p>
@@ -867,24 +872,24 @@ export default function AdminSettingsPage() {
                 <div className="grid gap-6 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label>Global Interest Rate (%)</Label>
-                    <Input 
-                      name="loanInterestRate" 
-                      type="number" 
+                    <Input
+                      name="loanInterestRate"
+                      type="number"
                       min="0"
-                      step="0.01" 
-                      defaultValue={settings.loanInterestRate ?? 10} 
-                      required 
+                      step="0.01"
+                      defaultValue={settings.loanInterestRate ?? 10}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none"
                     />
                     <p className="text-[10px] text-muted-foreground">Rate charged to borrowers.</p>
                   </div>
                   <div className="space-y-2">
                     <Label>Target Monthly Contribution</Label>
-                    <Input 
-                      name="contributionInterestRate" 
-                      type="number" 
-                      defaultValue={settings.contributionInterestRate || 50000} 
-                      required 
+                    <Input
+                      name="contributionInterestRate"
+                      type="number"
+                      defaultValue={settings.contributionInterestRate || 50000}
+                      required
                       className="h-11 rounded-[10px] bg-muted border-none"
                     />
                     <p className="text-[10px] text-muted-foreground">Standard monthly contribution target.</p>
@@ -902,11 +907,11 @@ export default function AdminSettingsPage() {
               <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="justification">Audit Justification</Label>
-                  <Textarea 
+                  <Textarea
                     id="justification"
-                    name="justification" 
-                    placeholder="E.g., Adjusted borrowing limits based on Board resolution..." 
-                    required 
+                    name="justification"
+                    placeholder="E.g., Adjusted borrowing limits based on Board resolution..."
+                    required
                     className="rounded-[10px] min-h-[100px] bg-muted border-none"
                   />
                 </div>
@@ -969,13 +974,12 @@ export default function AdminSettingsPage() {
                         placeholder="e.g. 0"
                         value={distributeAmountInput}
                         onChange={(e) => setDistributeAmountInput(e.target.value)}
-                        className={`h-12 rounded-xl text-lg font-bold bg-muted/40 border-2 ${
-                          isAmountExceeded
-                            ? 'border-destructive text-destructive focus-visible:ring-destructive'
-                            : isAmountValid
+                        className={`h-12 rounded-xl text-lg font-bold bg-muted/40 border-2 ${isAmountExceeded
+                          ? 'border-destructive text-destructive focus-visible:ring-destructive'
+                          : isAmountValid
                             ? 'border-green-600/50'
                             : ''
-                        }`}
+                          }`}
                       />
 
                       {/* Quick Fill Buttons */}
@@ -1089,7 +1093,7 @@ export default function AdminSettingsPage() {
                 <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
                   <HelpCircle className="h-4 w-4" /> Two Payout Channels
                 </div>
-                
+
                 <div className="space-y-3 text-xs text-muted-foreground">
                   <div className="flex items-start gap-2.5">
                     <div className="h-1.5 w-1.5 rounded-full bg-primary mt-1.5 shrink-0" />
@@ -1172,12 +1176,12 @@ export default function AdminSettingsPage() {
                     <Label htmlFor="infrastructureBranding" className="font-bold flex items-center gap-1.5">
                       <ShieldCheck className="h-4 w-4 text-primary" /> Footer Infrastructure Attribution
                     </Label>
-                    <Input 
+                    <Input
                       id="infrastructureBranding"
-                      name="infrastructureBranding" 
+                      name="infrastructureBranding"
                       value={infrastructureBranding}
                       onChange={(e) => setInfrastructureBranding(e.target.value)}
-                      placeholder="e.g. Secure Infrastructure Provided by ORVEXI" 
+                      placeholder="e.g. Secure Infrastructure Provided by ORVEXI"
                       className="h-11 rounded-[10px] bg-muted border-none font-medium"
                     />
                     <p className="text-[10px] text-muted-foreground leading-relaxed">
@@ -1189,9 +1193,9 @@ export default function AdminSettingsPage() {
                     <Label htmlFor="copyrightNotice" className="font-bold flex items-center gap-1.5">
                       <FileText className="h-4 w-4 text-primary" /> Custom Copyright Statement
                     </Label>
-                    <Input 
+                    <Input
                       id="copyrightNotice"
-                      name="copyrightNotice" 
+                      name="copyrightNotice"
                       value={copyrightNotice}
                       onChange={(e) => setCopyrightNotice(e.target.value)}
                       placeholder={`e.g. © ${new Date().getFullYear()} ${appName || 'Your Organization'}. All rights reserved.`}
@@ -1270,11 +1274,11 @@ export default function AdminSettingsPage() {
               <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="justification-identity">Audit Justification</Label>
-                  <Textarea 
+                  <Textarea
                     id="justification-identity"
-                    name="justification" 
-                    placeholder="E.g., Updated organizational About Us information and app branding..." 
-                    required 
+                    name="justification"
+                    placeholder="E.g., Updated organizational About Us information and app branding..."
+                    required
                     className="rounded-[10px] min-h-[100px] bg-muted border-none"
                   />
                 </div>
@@ -1296,12 +1300,12 @@ export default function AdminSettingsPage() {
                 <CardTitle className="flex items-center gap-2 text-[13px] font-bold">
                   <Mail className="h-4 w-4 text-primary" /> Outbound Email Infrastructure
                 </CardTitle>
-                <Badge 
-                  variant="outline" 
+                <Badge
+                  variant="outline"
                   className={cn(
                     "text-[10px] font-bold px-2.5 py-0.5 self-start sm:self-auto",
-                    isEmailConfigured 
-                      ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" 
+                    isEmailConfigured
+                      ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30"
                       : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30"
                   )}
                 >
@@ -1322,37 +1326,37 @@ export default function AdminSettingsPage() {
                   Click a preset to populate recommended host and port configurations for common email services:
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
                     className="h-8 rounded-lg text-xs font-semibold"
                     onClick={() => handleApplyPreset('gmail')}
                   >
                     Gmail (App Password)
                   </Button>
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
                     className="h-8 rounded-lg text-xs font-semibold"
                     onClick={() => handleApplyPreset('sendgrid')}
                   >
                     SendGrid
                   </Button>
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
                     className="h-8 rounded-lg text-xs font-semibold"
                     onClick={() => handleApplyPreset('brevo')}
                   >
                     Brevo (Sendinblue)
                   </Button>
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    size="sm" 
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
                     className="h-8 rounded-lg text-xs font-semibold"
                     onClick={() => handleApplyPreset('resend')}
                   >
@@ -1516,9 +1520,9 @@ export default function AdminSettingsPage() {
                   />
                 </div>
 
-                <Button 
-                  type="submit" 
-                  disabled={isSavingEmail} 
+                <Button
+                  type="submit"
+                  disabled={isSavingEmail}
                   className="w-full h-11 rounded-[10px] font-bold shadow-md"
                 >
                   {isSavingEmail ? (
@@ -1558,10 +1562,10 @@ export default function AdminSettingsPage() {
                       required
                     />
                   </div>
-                  <Button 
-                    type="submit" 
-                    variant="outline" 
-                    disabled={isTestingEmail} 
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={isTestingEmail}
                     className="h-10 px-4 rounded-[10px] font-bold text-xs shrink-0"
                   >
                     {isTestingEmail ? (
@@ -1579,7 +1583,7 @@ export default function AdminSettingsPage() {
                 {testEmailResult && (
                   <div className={cn(
                     "p-3 rounded-xl border text-xs flex gap-2.5 items-start",
-                    testEmailResult.success 
+                    testEmailResult.success
                       ? "bg-green-500/10 border-green-500/20 text-green-800 dark:text-green-300"
                       : "bg-destructive/10 border-destructive/20 text-destructive dark:text-red-300"
                   )}>
@@ -1602,7 +1606,74 @@ export default function AdminSettingsPage() {
 
         {/* 4. SUPER ADMIN DANGER ZONE RESET TAB */}
         {isSuperAdmin && (
-          <TabsContent value="reset" className="mt-0">
+          <TabsContent value="reset" className="mt-0 space-y-6">
+            <Card className="border border-border shadow-sm bg-card rounded-2xl overflow-hidden">
+              <CardHeader className="bg-muted/30 border-b border-border/60">
+                <CardTitle className="text-lg font-bold text-foreground">Super Admin Account Email</CardTitle>
+                <CardDescription>
+                  Update the login email for the Super Administrator account. You will be signed out to re-authenticate with the new email.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-6 space-y-4">
+                <div className="text-xs text-muted-foreground">
+                  Current Email: <span className="font-bold text-foreground">{user?.email || userData?.email || '—'}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="newAdminEmail" className="text-xs font-bold">New Super Admin Email</Label>
+                    <Input
+                      id="newAdminEmail"
+                      type="email"
+                      placeholder="new-owner@example.com"
+                      value={newAdminEmail}
+                      onChange={(e) => setNewAdminEmail(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="confirmAdminEmail" className="text-xs font-bold">Confirm New Email</Label>
+                    <Input
+                      id="confirmAdminEmail"
+                      type="email"
+                      placeholder="new-owner@example.com"
+                      value={confirmAdminEmail}
+                      onChange={(e) => setConfirmAdminEmail(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  disabled={isUpdatingEmail || !newAdminEmail.trim() || newAdminEmail.trim().toLowerCase() !== confirmAdminEmail.trim().toLowerCase()}
+                  onClick={async () => {
+                    if (isBrowserOffline()) {
+                      return toast({ variant: 'destructive', title: 'Offline', description: 'Please connect to the internet first.' });
+                    }
+                    setIsUpdatingEmail(true);
+                    try {
+                      const res = await changeSuperAdminEmailAction(newAdminEmail.trim());
+                      toast({
+                        title: 'Super Admin Email Updated',
+                        description: `Login email changed to ${res.email}. Signing out so you can log in with the new email.`,
+                      });
+                      setNewAdminEmail('');
+                      setConfirmAdminEmail('');
+                      await signOut(getAuth());
+                    } catch (err: any) {
+                      const parsed = parseAppError(err);
+                      toast({ variant: 'destructive', title: parsed.title || 'Update Failed', description: parsed.message });
+                    } finally {
+                      setIsUpdatingEmail(false);
+                    }
+                  }}
+                  className="rounded-xl font-bold text-xs"
+                >
+                  {isUpdatingEmail && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Update Super Admin Email
+                </Button>
+              </CardContent>
+            </Card>
+
             <Card className="border-2 border-destructive/30 shadow-lg bg-destructive/5 rounded-2xl overflow-hidden">
               <CardHeader className="bg-destructive/10 border-b border-destructive/20">
                 <div className="flex items-center gap-2 text-destructive">
@@ -1632,9 +1703,9 @@ export default function AdminSettingsPage() {
                 </div>
 
                 <div className="pt-2">
-                  <Button 
-                    type="button" 
-                    variant="destructive" 
+                  <Button
+                    type="button"
+                    variant="destructive"
                     onClick={() => {
                       setResetConfirmationText('');
                       setResetJustification('');
@@ -1657,9 +1728,9 @@ export default function AdminSettingsPage() {
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     {wipeScriptExists && (
-                      <Button 
-                        type="button" 
-                        variant="destructive" 
+                      <Button
+                        type="button"
+                        variant="destructive"
                         onClick={handleWipeAuditLogs}
                         disabled={isWipingLogs}
                         className="font-bold h-10 rounded-xl shadow-sm flex items-center gap-2"
@@ -1668,9 +1739,9 @@ export default function AdminSettingsPage() {
                         Wipe Audit Logs Clean
                       </Button>
                     )}
-                    <Button 
-                      type="button" 
-                      variant="outline" 
+                    <Button
+                      type="button"
+                      variant="outline"
                       onClick={handleDeleteWipeScript}
                       disabled={isDeletingScript || wipeScriptExists === false}
                       className="border-destructive/30 text-destructive hover:bg-destructive/10 font-bold h-10 rounded-xl flex items-center gap-2"
@@ -1715,7 +1786,7 @@ export default function AdminSettingsPage() {
                 <Label htmlFor="resetJustification" className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">
                   Audit Justification (Required)
                 </Label>
-                <Textarea 
+                <Textarea
                   id="resetJustification"
                   required
                   placeholder="e.g. Official annual tontine close-out / System initialization for new cycle."
@@ -1729,7 +1800,7 @@ export default function AdminSettingsPage() {
                 <Label htmlFor="confirmationText" className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">
                   To confirm, type <span className="font-mono text-destructive select-all font-bold">RESET FINANCIAL DATA</span> below:
                 </Label>
-                <Input 
+                <Input
                   id="confirmationText"
                   required
                   placeholder="RESET FINANCIAL DATA"
@@ -1742,16 +1813,16 @@ export default function AdminSettingsPage() {
             </div>
 
             <DialogFooter className="gap-2 sm:gap-0">
-              <Button 
-                type="button" 
-                variant="outline" 
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setIsResetDialogOpen(false)}
                 disabled={isResetting}
               >
                 Cancel
               </Button>
-              <Button 
-                type="submit" 
+              <Button
+                type="submit"
                 variant="destructive"
                 disabled={isResetting || resetConfirmationText.trim() !== 'RESET FINANCIAL DATA' || !resetJustification.trim()}
                 className="font-bold shadow-lg"

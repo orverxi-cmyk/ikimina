@@ -31,7 +31,7 @@ export function MemberNameLink({ memberId, name, className, disabled }: MemberNa
   const { data: currentUserData } = useDoc(currentUserRef);
 
   const role = currentUserData?.role || 'member';
-  const canViewOther = PROFILE_VIEWER_ROLES.includes(role) || user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const canViewOther = PROFILE_VIEWER_ROLES.includes(role);
   const isOwn = Boolean(user && memberId && memberId === user.uid);
   const canClick = Boolean(!disabled && memberId && (canViewOther || isOwn));
 

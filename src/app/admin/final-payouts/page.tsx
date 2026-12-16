@@ -52,7 +52,7 @@ export default function FinalPayoutsPage() {
   const currency = settings.currency || 'RWF';
 
   // ---------- Role resolution ----------
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isPrimaryAdmin = false;
   const [cachedRole, setCachedRole] = useState<string | null>(null);
   useEffect(() => {
     if (typeof window !== 'undefined' && user?.uid) {

@@ -144,7 +144,7 @@ function LoansPageContent() {
     loadLiquidityMetrics();
   }, []);
 
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isPrimaryAdmin = false;
   const [cachedRole, setCachedRole] = useState<string | null>(null);
 
   useEffect(() => {

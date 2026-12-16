@@ -65,7 +65,7 @@ export default function MorePage() {
     }
   }, [userData?.role, user?.uid]);
 
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isPrimaryAdmin = false;
   const role = userData?.role || cachedRole || (isPrimaryAdmin ? 'admin' : 'member');
   const isAdmin = role === 'admin';
   const isManagement = role === 'admin' || role === 'management' || role === 'accountant' || role === 'senior_accountant' || role === 'reviewer' || role === 'auditor';

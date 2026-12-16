@@ -3,19 +3,19 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { 
-  Home, 
-  Users, 
-  Wallet, 
-  Flag, 
-  Settings, 
-  LogOut, 
-  ShieldCheck, 
-  ChevronLeft, 
-  Mail, 
-  Lock, 
-  Loader2, 
-  ArrowRight, 
+import {
+  Home,
+  Users,
+  Wallet,
+  Flag,
+  Settings,
+  LogOut,
+  ShieldCheck,
+  ChevronLeft,
+  Mail,
+  Lock,
+  Loader2,
+  ArrowRight,
   ShieldAlert,
   Eye,
   EyeOff,
@@ -37,23 +37,23 @@ import {
 import { useAdminMenuCounts } from '@/hooks/use-admin-menu-counts';
 import { ReactNode } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { 
-  DropdownMenu, 
-  DropdownMenuContent, 
-  DropdownMenuItem, 
-  DropdownMenuLabel, 
-  DropdownMenuSeparator, 
-  DropdownMenuTrigger 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogDescription, 
-  DialogFooter, 
-  DialogHeader, 
-  DialogTitle 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -78,7 +78,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const { toast } = useToast();
   const adminCounts = useAdminMenuCounts(Boolean(user));
 
-  const [adminEmail, setAdminEmail] = useState('tharushyamagara@gmail.com');
+  const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -114,8 +114,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     }
   }, [userData?.role, user?.uid]);
 
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
-  const effectiveRole = userData?.role || cachedRole || (isPrimaryAdmin ? 'admin' : 'member');
+  const effectiveRole = userData?.role || cachedRole || 'member';
 
   const handleLogout = async () => {
     await signOut(auth);
@@ -191,7 +190,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   };
 
   // Loading state: only block if we have no cached role and no authoritative role yet
-  if (userLoading || (user && docLoading && !cachedRole && !isPrimaryAdmin)) {
+  if (userLoading || (user && docLoading && !cachedRole)) {
     return (
       <div className="flex h-screen items-center justify-center bg-background">
         <Loader2 className="h-10 w-10 animate-spin text-primary" />
@@ -270,9 +269,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 </div>
               </div>
 
-              <Button 
-                type="submit" 
-                className="w-full h-11 rounded-xl font-bold shadow-lg" 
+              <Button
+                type="submit"
+                className="w-full h-11 rounded-xl font-bold shadow-lg"
                 disabled={isLoggingIn}
               >
                 {isLoggingIn ? (
@@ -451,10 +450,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <header className="grid grid-cols-3 h-16 w-full items-center border-b border-white/10 bg-primary px-4 md:px-10 sticky top-0 z-[60] shrink-0 shadow-lg">
         <div className="flex items-center justify-start">
           {!isRootLevel ? (
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={() => router.back()} 
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => router.back()}
               className="md:hidden rounded-full hover:bg-white/10 text-white -ml-2"
             >
               <ChevronLeft className="h-6 w-6" />
@@ -497,7 +496,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
         <div className="flex items-center justify-end">
           <Button variant="ghost" size="icon" onClick={handleLogout} className="md:hidden text-white hover:bg-white/10" title="Sign Out">
-             <LogOut className="h-5 w-5" />
+            <LogOut className="h-5 w-5" />
           </Button>
         </div>
       </header>
@@ -509,13 +508,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <div className="bg-blue-600 px-5 py-3.5 border-b border-blue-700/60 flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-white shrink-0" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-white">
-                {isAuditor 
-                  ? 'Auditor Portal' 
-                  : isAccountant 
-                  ? 'Accountant Portal' 
-                  : isReviewer 
-                  ? 'Reviewer Portal' 
-                  : 'Administrator Portal'}
+                {isAuditor
+                  ? 'Auditor Portal'
+                  : isAccountant
+                    ? 'Accountant Portal'
+                    : isReviewer
+                      ? 'Reviewer Portal'
+                      : 'Administrator Portal'}
               </h2>
             </div>
 
@@ -532,24 +531,24 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                       item.href === '/admin/approvals'
                         ? adminCounts.approvals
                         : item.href === '/admin/contributions'
-                        ? adminCounts.contributions
-                        : item.href === '/loans'
-                        ? adminCounts.loans
-                        : item.href === '/admin/distribute-interest'
-                        ? adminCounts.interestDistribution
-                        : item.href === '/admin/expenses'
-                        ? adminCounts.expenses
-                        : item.href === '/admin/final-payouts'
-                        ? adminCounts.finalPayouts
-                        : 0;
+                          ? adminCounts.contributions
+                          : item.href === '/loans'
+                            ? adminCounts.loans
+                            : item.href === '/admin/distribute-interest'
+                              ? adminCounts.interestDistribution
+                              : item.href === '/admin/expenses'
+                                ? adminCounts.expenses
+                                : item.href === '/admin/final-payouts'
+                                  ? adminCounts.finalPayouts
+                                  : 0;
                     return (
                       <Link
                         key={item.label}
                         href={item.href}
                         className={cn(
                           'flex items-center gap-3 rounded-[10px] px-3.5 py-2 text-xs font-bold transition-all duration-200',
-                          isActive 
-                            ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]' 
+                          isActive
+                            ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]'
                             : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                         )}
                       >
@@ -586,8 +585,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                         href={item.href}
                         className={cn(
                           'flex items-center gap-3 rounded-[10px] px-3.5 py-2 text-xs font-bold transition-all duration-200',
-                          isActive 
-                            ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]' 
+                          isActive
+                            ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-[1.01]'
                             : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                         )}
                       >
@@ -612,7 +611,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               </Button>
             </div>
           </aside>
-          
+
           <main className="flex-1 overflow-y-auto overflow-x-hidden rounded-[10px] relative min-w-0 flex flex-col">
             <div className="flex-1 min-w-0 w-full [&>*]:ml-0 [&>*]:w-full [&>*]:max-w-none">
               {children}

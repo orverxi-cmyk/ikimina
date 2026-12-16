@@ -101,8 +101,7 @@ export default function ProfilePage() {
   const currentRole = currentUserData?.role || 'member';
   const isManagement = currentRole === 'admin' || currentRole === 'management';
   const canViewOtherProfiles =
-    ['admin', 'management', 'accountant', 'senior_accountant', 'reviewer'].includes(currentRole) ||
-    user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+    ['admin', 'management', 'accountant', 'senior_accountant', 'reviewer'].includes(currentRole);
   const isSuperAdmin = currentRole === 'admin';
   const isOwnProfile = Boolean(user && (targetId === user.uid || params.username === 'me'));
   const canViewAccountTab = isOwnProfile || isSuperAdmin;

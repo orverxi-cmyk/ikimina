@@ -84,7 +84,7 @@ export default function MembersPage() {
   const [memberToReviewOrApprove, setMemberToReviewOrApprove] = useState<any>(null);
   const [reviewOrApproveMode, setReviewOrApproveMode] = useState<'review' | 'approve' | null>(null);
 
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isPrimaryAdmin = false;
   const effectiveRole = userData?.role || (typeof window !== 'undefined' && user?.uid ? localStorage.getItem(`ikimina_role_${user.uid}`) : null);
   const isAdmin = effectiveRole === 'admin' || isPrimaryAdmin;
   const isSeniorAccountant = effectiveRole === 'senior_accountant';

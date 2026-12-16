@@ -86,7 +86,7 @@ export default function ExpensesAdminPage() {
   const currency = settings.currency || 'RWF';
 
   // Role resolution with persistent cache & primary admin check
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
+  const isPrimaryAdmin = false;
   const [cachedRole, setCachedRole] = useState<string | null>(null);
 
   useEffect(() => {

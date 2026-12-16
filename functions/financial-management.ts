@@ -1268,9 +1268,7 @@ export const resetFinancialData = onCall({ cors: true }, async (request) => {
     const adminSnap = await db.collection('users').doc(request.auth.uid).get();
     const adminData = adminSnap.data();
 
-    const isSuperAdmin = adminData?.isSuperAdmin === true || 
-      request.auth.token.email === 'tharushyamagara@gmail.com' ||
-      adminData?.email === 'tharushyamagara@gmail.com';
+    const isSuperAdmin = adminData?.isSuperAdmin === true || adminData?.role === 'admin';
 
     if (!isSuperAdmin) {
         throw new HttpsError('permission-denied', 'Only a verified Super Administrator can reset all financial data.');
@@ -1406,7 +1404,7 @@ export const resetFinancialData = onCall({ cors: true }, async (request) => {
         const resetAuditRef = db.collection('audit_logs').doc();
         batch.set(resetAuditRef, {
             adminId: request.auth.uid,
-            adminEmail: request.auth.token.email || adminData?.email || 'tharushyamagara@gmail.com',
+            adminEmail: request.auth.token.email || adminData?.email || '',
             action: 'RESET_FINANCIAL_DATA',
             justification,
             timestamp: admin.firestore.FieldValue.serverTimestamp(),

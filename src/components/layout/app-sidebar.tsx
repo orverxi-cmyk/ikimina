@@ -77,12 +77,10 @@ export function AppSidebar() {
     }
   }, [userData?.role, user?.uid]);
 
-  // Primary admin check fallback (ensures administrator privileges are never lost)
-  const isPrimaryAdmin = user?.email?.toLowerCase() === 'tharushyamagara@gmail.com';
-  const role = userData?.role || cachedRole || (isPrimaryAdmin ? 'admin' : 'member');
+  const role = userData?.role || cachedRole || 'member';
 
   // Prevent flash of member-only state while document is loading if no cached role exists
-  if (!mounted || (docLoading && !cachedRole && !isPrimaryAdmin)) {
+  if (!mounted || (docLoading && !cachedRole)) {
     return (
       <aside className="hidden md:flex flex-col w-64 rounded-[10px] bg-background border border-border shadow-sm p-4 overflow-hidden">
         <div className="bg-blue-600 -m-4 mb-4 px-5 py-3.5">
