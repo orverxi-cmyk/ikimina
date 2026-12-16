@@ -201,6 +201,12 @@ export function AppSidebar() {
                 const badgeCount =
                   item.href === '/admin/approvals'
                     ? adminCounts.approvals
+                    : item.href === '/admin/contributions'
+                    ? adminCounts.contributions
+                    : item.href === '/loans'
+                    ? adminCounts.loans
+                    : item.href === '/admin/distribute-interest'
+                    ? adminCounts.interestDistribution
                     : item.href === '/admin/expenses'
                     ? adminCounts.expenses
                     : item.href === '/admin/final-payouts'
