@@ -1570,11 +1570,16 @@ export const changeSuperAdminEmail = onCall({ cors: true }, async (request) => {
         throw new HttpsError('permission-denied', 'Only an Administrator can change the Super Admin email.');
     }
 
-    const { newEmail } = request.data || {};
+    const { newEmail, newPassword } = request.data || {};
     const normalizedEmail = typeof newEmail === 'string' ? newEmail.trim().toLowerCase() : '';
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!normalizedEmail || !emailRegex.test(normalizedEmail)) {
         throw new HttpsError('invalid-argument', 'Please provide a valid email address.');
+    }
+
+    const trimmedPassword = typeof newPassword === 'string' ? newPassword.trim() : '';
+    if (trimmedPassword && trimmedPassword.length < 6) {
+        throw new HttpsError('invalid-argument', 'Password must be at least 6 characters.');
     }
 
     if (normalizedEmail === (callerData?.email || '').trim().toLowerCase()) {
@@ -1588,7 +1593,11 @@ export const changeSuperAdminEmail = onCall({ cors: true }, async (request) => {
     }
 
     try {
-        await admin.auth().updateUser(uid, { email: normalizedEmail, emailVerified: true });
+        const authUpdate: admin.auth.UpdateRequest = { email: normalizedEmail, emailVerified: true };
+        if (trimmedPassword) {
+            authUpdate.password = trimmedPassword;
+        }
+        await admin.auth().updateUser(uid, authUpdate);
     } catch (authErr: any) {
         if (authErr?.code === 'auth/email-already-exists') {
             throw new HttpsError('already-exists', 'That email address is already in use by another Firebase Auth account.');

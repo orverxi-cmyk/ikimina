@@ -82,6 +82,8 @@ export default function AdminSettingsPage() {
   const [isUpdating, setIsUpdating] = useState(false);
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [confirmAdminEmail, setConfirmAdminEmail] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
   const [isUpdatingEmail, setIsUpdatingEmail] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState<string>('RWF');
   const [interestModel, setInterestModel] = useState<string>('one-off');
@@ -1642,22 +1644,53 @@ export default function AdminSettingsPage() {
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="newAdminPassword" className="text-xs font-bold">New Password (Optional)</Label>
+                    <Input
+                      id="newAdminPassword"
+                      type="password"
+                      placeholder="Min 6 characters"
+                      value={newAdminPassword}
+                      onChange={(e) => setNewAdminPassword(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="confirmAdminPassword" className="text-xs font-bold">Confirm New Password</Label>
+                    <Input
+                      id="confirmAdminPassword"
+                      type="password"
+                      placeholder="Repeat new password"
+                      value={confirmAdminPassword}
+                      onChange={(e) => setConfirmAdminPassword(e.target.value)}
+                      className="rounded-xl"
+                    />
+                  </div>
+                </div>
                 <Button
                   type="button"
-                  disabled={isUpdatingEmail || !newAdminEmail.trim() || newAdminEmail.trim().toLowerCase() !== confirmAdminEmail.trim().toLowerCase()}
+                  disabled={
+                    isUpdatingEmail ||
+                    !newAdminEmail.trim() ||
+                    newAdminEmail.trim().toLowerCase() !== confirmAdminEmail.trim().toLowerCase() ||
+                    (Boolean(newAdminPassword) && (newAdminPassword.length < 6 || newAdminPassword !== confirmAdminPassword))
+                  }
                   onClick={async () => {
                     if (isBrowserOffline()) {
                       return toast({ variant: 'destructive', title: 'Offline', description: 'Please connect to the internet first.' });
                     }
                     setIsUpdatingEmail(true);
                     try {
-                      const res = await changeSuperAdminEmailAction(newAdminEmail.trim());
+                      const res = await changeSuperAdminEmailAction(newAdminEmail.trim(), newAdminPassword || undefined);
                       toast({
-                        title: 'Super Admin Email Updated',
-                        description: `Login email changed to ${res.email}. Signing out so you can log in with the new email.`,
+                        title: 'Super Admin Credentials Updated',
+                        description: `Login email changed to ${res.email}. Signing out so you can log in with the new credentials.`,
                       });
                       setNewAdminEmail('');
                       setConfirmAdminEmail('');
+                      setNewAdminPassword('');
+                      setConfirmAdminPassword('');
                       await signOut(getAuth());
                     } catch (err: any) {
                       const parsed = parseAppError(err);
@@ -1669,7 +1702,7 @@ export default function AdminSettingsPage() {
                   className="rounded-xl font-bold text-xs"
                 >
                   {isUpdatingEmail && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Update Super Admin Email
+                  Update Super Admin Credentials
                 </Button>
               </CardContent>
             </Card>

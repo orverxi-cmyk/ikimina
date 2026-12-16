@@ -1097,11 +1097,11 @@ export async function updateMemberProfileAction(targetUserId: string, data: { na
 /**
  * Updates the logged-in Super Admin's login email in Firebase Auth and Firestore.
  */
-export async function changeSuperAdminEmailAction(newEmail: string) {
+export async function changeSuperAdminEmailAction(newEmail: string, newPassword?: string) {
   const functions = getFinanceFunctions();
-  const fn = httpsCallable<{ newEmail: string }, { success: boolean; email: string }>(functions, 'changeSuperAdminEmail');
+  const fn = httpsCallable<{ newEmail: string; newPassword?: string }, { success: boolean; email: string }>(functions, 'changeSuperAdminEmail');
   try {
-    const result = await fn({ newEmail });
+    const result = await fn({ newEmail, ...(newPassword ? { newPassword } : {}) });
     return result.data;
   } catch (error: any) {
     throw formatFinanceActionError(error, 'Failed to update Super Admin email');

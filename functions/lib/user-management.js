@@ -1449,11 +1449,15 @@ exports.changeSuperAdminEmail = (0, https_1.onCall)({ cors: true }, async (reque
     if ((callerData === null || callerData === void 0 ? void 0 : callerData.role) !== 'admin') {
         throw new https_1.HttpsError('permission-denied', 'Only an Administrator can change the Super Admin email.');
     }
-    const { newEmail } = request.data || {};
+    const { newEmail, newPassword } = request.data || {};
     const normalizedEmail = typeof newEmail === 'string' ? newEmail.trim().toLowerCase() : '';
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!normalizedEmail || !emailRegex.test(normalizedEmail)) {
         throw new https_1.HttpsError('invalid-argument', 'Please provide a valid email address.');
+    }
+    const trimmedPassword = typeof newPassword === 'string' ? newPassword.trim() : '';
+    if (trimmedPassword && trimmedPassword.length < 6) {
+        throw new https_1.HttpsError('invalid-argument', 'Password must be at least 6 characters.');
     }
     if (normalizedEmail === ((callerData === null || callerData === void 0 ? void 0 : callerData.email) || '').trim().toLowerCase()) {
         throw new https_1.HttpsError('invalid-argument', 'New email must be different from your current email.');
@@ -1464,7 +1468,11 @@ exports.changeSuperAdminEmail = (0, https_1.onCall)({ cors: true }, async (reque
         throw new https_1.HttpsError('already-exists', 'Another account is already registered with that email address.');
     }
     try {
-        await admin.auth().updateUser(uid, { email: normalizedEmail, emailVerified: true });
+        const authUpdate = { email: normalizedEmail, emailVerified: true };
+        if (trimmedPassword) {
+            authUpdate.password = trimmedPassword;
+        }
+        await admin.auth().updateUser(uid, authUpdate);
     }
     catch (authErr) {
         if ((authErr === null || authErr === void 0 ? void 0 : authErr.code) === 'auth/email-already-exists') {
