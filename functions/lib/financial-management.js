@@ -1059,7 +1059,7 @@ exports.updateFinancialSettings = (0, https_1.onCall)({ cors: true }, async (req
     if (((_a = adminSnap.data()) === null || _a === void 0 ? void 0 : _a.role) !== 'admin') {
         throw new https_1.HttpsError('permission-denied', 'Admin privileges required.');
     }
-    const { currency, loanInterestRate, interestModel, interestType, contributionInterestRate, maxLoanPercentage, maxLendingPoolPercentage, maxRepaymentPeriod, minLoanAmount, penaltyRate, depositBankName, depositAccountNumber, infrastructureBranding, appName, aboutUs, termsOfService, privacyPolicy, copyrightNotice, justification } = request.data;
+    const { currency, loanInterestRate, interestModel, interestType, contributionInterestRate, maxLoanPercentage, maxLendingPoolPercentage, maxRepaymentPeriod, minLoanAmount, penaltyRate, depositBankName, depositAccountNumber, infrastructureBranding, appName, primaryColor, accentColor, logoUrl, borderRadius, sidebarTheme, fontFamily, aboutUs, termsOfService, privacyPolicy, copyrightNotice, justification } = request.data;
     try {
         const batch = db.batch();
         const settingsRef = db.collection('settings').doc('financials');
@@ -1078,6 +1078,12 @@ exports.updateFinancialSettings = (0, https_1.onCall)({ cors: true }, async (req
             depositAccountNumber: depositAccountNumber ? String(depositAccountNumber).trim() : '',
             infrastructureBranding: infrastructureBranding !== undefined ? String(infrastructureBranding).trim() : 'Secure Infrastructure Provided by ORVEXI',
             appName: appName !== undefined ? String(appName).trim() : 'Ikimina App',
+            primaryColor: primaryColor ? String(primaryColor).trim() : '#2563eb',
+            accentColor: accentColor ? String(accentColor).trim() : '#16a34a',
+            logoUrl: logoUrl !== undefined ? String(logoUrl).trim() : '',
+            borderRadius: borderRadius ? String(borderRadius).trim() : '10px',
+            sidebarTheme: sidebarTheme ? String(sidebarTheme).trim() : 'light',
+            fontFamily: fontFamily ? String(fontFamily).trim() : 'sans',
             aboutUs: aboutUs !== undefined ? String(aboutUs).trim() : '',
             termsOfService: termsOfService !== undefined ? String(termsOfService).trim() : '',
             privacyPolicy: privacyPolicy !== undefined ? String(privacyPolicy).trim() : '',
@@ -1319,6 +1325,12 @@ exports.getSystemSettings = (0, https_1.onCall)({ cors: true }, async (request) 
             depositAccountNumber: '',
             infrastructureBranding: 'Secure Infrastructure Provided by ORVEXI',
             appName: 'Ikimina App',
+            primaryColor: '#2563eb',
+            accentColor: '#16a34a',
+            logoUrl: '',
+            borderRadius: '10px',
+            sidebarTheme: 'light',
+            fontFamily: 'sans',
             aboutUs: '',
             termsOfService: '',
             privacyPolicy: '',
@@ -1342,6 +1354,12 @@ exports.getSystemSettings = (0, https_1.onCall)({ cors: true }, async (request) 
         depositAccountNumber: data.depositAccountNumber || '',
         infrastructureBranding: data.infrastructureBranding || 'Secure Infrastructure Provided by ORVEXI',
         appName: data.appName || 'Ikimina App',
+        primaryColor: data.primaryColor || '#2563eb',
+        accentColor: data.accentColor || '#16a34a',
+        logoUrl: data.logoUrl || '',
+        borderRadius: data.borderRadius || '10px',
+        sidebarTheme: data.sidebarTheme || 'light',
+        fontFamily: data.fontFamily || 'sans',
         aboutUs: data.aboutUs || '',
         termsOfService: data.termsOfService || '',
         privacyPolicy: data.privacyPolicy || '',

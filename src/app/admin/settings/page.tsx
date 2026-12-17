@@ -92,6 +92,12 @@ export default function AdminSettingsPage() {
   const [depositAccountNumber, setDepositAccountNumber] = useState<string>('');
   const [infrastructureBranding, setInfrastructureBranding] = useState<string>('Secure Infrastructure Provided by ORVEXI');
   const [appName, setAppName] = useState<string>('Ikimina App');
+  const [primaryColor, setPrimaryColor] = useState<string>('#2563eb');
+  const [accentColor, setAccentColor] = useState<string>('#16a34a');
+  const [logoUrl, setLogoUrl] = useState<string>('');
+  const [borderRadius, setBorderRadius] = useState<string>('10px');
+  const [sidebarTheme, setSidebarTheme] = useState<string>('light');
+  const [fontFamily, setFontFamily] = useState<string>('sans');
   const [activeTab, setActiveTab] = useState<string>('financials');
   const [aboutUs, setAboutUs] = useState<string>('');
   const [termsOfService, setTermsOfService] = useState<string>('');
@@ -215,6 +221,12 @@ export default function AdminSettingsPage() {
       if (settings.depositAccountNumber !== undefined) setDepositAccountNumber(settings.depositAccountNumber);
       if (settings.infrastructureBranding !== undefined) setInfrastructureBranding(settings.infrastructureBranding);
       if (settings.appName !== undefined) setAppName(settings.appName);
+      if (settings.primaryColor) setPrimaryColor(settings.primaryColor);
+      if (settings.accentColor) setAccentColor(settings.accentColor);
+      if (settings.logoUrl !== undefined) setLogoUrl(settings.logoUrl);
+      if (settings.borderRadius) setBorderRadius(settings.borderRadius);
+      if (settings.sidebarTheme) setSidebarTheme(settings.sidebarTheme);
+      if (settings.fontFamily) setFontFamily(settings.fontFamily);
       const effectiveName = settings.appName?.trim() || DEFAULT_APP_NAME;
       setAboutUs(settings.aboutUs?.trim() || getDefaultAbout(effectiveName));
       setTermsOfService(settings.termsOfService?.trim() || getDefaultTerms(effectiveName));
@@ -471,6 +483,9 @@ export default function AdminSettingsPage() {
     const depositAccountNumberVal = (formData.get('depositAccountNumber') as string)?.trim() ?? depositAccountNumber;
     const infrastructureBrandingVal = (formData.get('infrastructureBranding') as string)?.trim() || infrastructureBranding;
     const appNameVal = (formData.get('appName') as string)?.trim() || appName || 'Ikimina App';
+    const primaryColorVal = (formData.get('primaryColor') as string)?.trim() || primaryColor || '#2563eb';
+    const accentColorVal = (formData.get('accentColor') as string)?.trim() || accentColor || '#16a34a';
+    const logoUrlVal = (formData.get('logoUrl') as string)?.trim() ?? logoUrl;
     const aboutUsVal = (formData.get('aboutUs') as string)?.trim() ?? aboutUs;
     const termsOfServiceVal = (formData.get('termsOfService') as string)?.trim() ?? termsOfService;
     const privacyPolicyVal = (formData.get('privacyPolicy') as string)?.trim() ?? privacyPolicy;
@@ -493,6 +508,12 @@ export default function AdminSettingsPage() {
         depositAccountNumber: depositAccountNumberVal,
         infrastructureBranding: infrastructureBrandingVal,
         appName: appNameVal,
+        primaryColor: primaryColorVal,
+        accentColor: accentColorVal,
+        logoUrl: logoUrlVal,
+        borderRadius,
+        sidebarTheme,
+        fontFamily,
         aboutUs: aboutUsVal,
         termsOfService: termsOfServiceVal,
         privacyPolicy: privacyPolicyVal,
@@ -1113,6 +1134,79 @@ export default function AdminSettingsPage() {
                   </div>
                 </div>
 
+                {/* Organization Logo, Radius, Sidebar Theme & Typography */}
+                <div className="space-y-6 pt-2 border-t border-border">
+                  <div className="space-y-2 max-w-xl">
+                    <Label htmlFor="logoUrl" className="font-bold flex items-center gap-1.5">
+                      Organization Logo URL
+                    </Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        id="logoUrl"
+                        name="logoUrl"
+                        value={logoUrl}
+                        onChange={(e) => setLogoUrl(e.target.value)}
+                        placeholder="https://example.com/logo.png (leave blank for default icon)"
+                        className="h-11 rounded-[10px] bg-muted border-none font-medium"
+                      />
+                      {logoUrl && (
+                        <img
+                          src={logoUrl}
+                          alt="Logo preview"
+                          className="h-11 w-11 rounded-[10px] object-contain border border-border bg-background p-1 shrink-0"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Replaces the default wallet icon in the sidebar, admin portal, and login screen.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-6 md:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">UI Corner Radius</Label>
+                      <Select value={borderRadius} onValueChange={setBorderRadius}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Radius" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="4px">Sharp (4px)</SelectItem>
+                          <SelectItem value="10px">Standard (10px)</SelectItem>
+                          <SelectItem value="16px">Soft / Rounded (16px)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Sidebar Surface Style</Label>
+                      <Select value={sidebarTheme} onValueChange={setSidebarTheme}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Surface" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="light">Light (Default)</SelectItem>
+                          <SelectItem value="dark">Dark Slate</SelectItem>
+                          <SelectItem value="brand">Brand-Tinted</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Typography Preset</Label>
+                      <Select value={fontFamily} onValueChange={setFontFamily}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Font" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sans">Modern Sans</SelectItem>
+                          <SelectItem value="geometric">Geometric</SelectItem>
+                          <SelectItem value="institutional">Institutional (Serif)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="pt-3 border-t border-primary/10 space-y-2">
                   <div className="text-[11px] font-semibold text-primary uppercase tracking-wider">
                     Calculation Formula
@@ -1126,6 +1220,79 @@ export default function AdminSettingsPage() {
                       </span>
                       <span className="text-muted-foreground">&times;</span>
                       <span className="font-semibold text-foreground">Total Dividend</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Organization Logo, Radius, Sidebar Theme & Typography */}
+                <div className="space-y-6 pt-2 border-t border-border">
+                  <div className="space-y-2 max-w-xl">
+                    <Label htmlFor="logoUrl" className="font-bold flex items-center gap-1.5">
+                      Organization Logo URL
+                    </Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        id="logoUrl"
+                        name="logoUrl"
+                        value={logoUrl}
+                        onChange={(e) => setLogoUrl(e.target.value)}
+                        placeholder="https://example.com/logo.png (leave blank for default icon)"
+                        className="h-11 rounded-[10px] bg-muted border-none font-medium"
+                      />
+                      {logoUrl && (
+                        <img
+                          src={logoUrl}
+                          alt="Logo preview"
+                          className="h-11 w-11 rounded-[10px] object-contain border border-border bg-background p-1 shrink-0"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Replaces the default wallet icon in the sidebar, admin portal, and login screen.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-6 md:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">UI Corner Radius</Label>
+                      <Select value={borderRadius} onValueChange={setBorderRadius}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Radius" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="4px">Sharp (4px)</SelectItem>
+                          <SelectItem value="10px">Standard (10px)</SelectItem>
+                          <SelectItem value="16px">Soft / Rounded (16px)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Sidebar Surface Style</Label>
+                      <Select value={sidebarTheme} onValueChange={setSidebarTheme}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Surface" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="light">Light (Default)</SelectItem>
+                          <SelectItem value="dark">Dark Slate</SelectItem>
+                          <SelectItem value="brand">Brand-Tinted</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Typography Preset</Label>
+                      <Select value={fontFamily} onValueChange={setFontFamily}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Font" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sans">Modern Sans</SelectItem>
+                          <SelectItem value="geometric">Geometric</SelectItem>
+                          <SelectItem value="institutional">Institutional (Serif)</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                 </div>
@@ -1170,6 +1337,151 @@ export default function AdminSettingsPage() {
                   <p className="text-[10px] text-muted-foreground leading-relaxed">
                     Shown in the header, login screen, footer, and legal pages across the member and admin portals.
                   </p>
+                </div>
+
+                {/* App Colors */}
+                <div className="space-y-3 pt-2 border-t border-border">
+                  <div className="flex items-center justify-between">
+                    <Label className="font-bold flex items-center gap-1.5">
+                      App Theme Colors
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setPrimaryColor('#2563eb');
+                        setAccentColor('#16a34a');
+                      }}
+                      className="h-7 px-2.5 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                    >
+                      <RotateCcw className="h-3 w-3 mr-1" /> Reset Defaults
+                    </Button>
+                  </div>
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="primaryColor" className="text-xs font-bold">Primary Color (Replaces Blue)</Label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={primaryColor}
+                          onChange={(e) => setPrimaryColor(e.target.value)}
+                          className="h-11 w-14 rounded-[10px] border border-border bg-muted p-1 cursor-pointer shrink-0"
+                          aria-label="Primary color picker"
+                        />
+                        <Input
+                          id="primaryColor"
+                          name="primaryColor"
+                          value={primaryColor}
+                          onChange={(e) => setPrimaryColor(e.target.value)}
+                          placeholder="#2563eb"
+                          maxLength={7}
+                          className="h-11 rounded-[10px] bg-muted border-none font-mono font-bold uppercase"
+                        />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        Applies to primary buttons, active tabs, links, and brand highlights.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="accentColor" className="text-xs font-bold">Accent / Success Color (Replaces Green)</Label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={accentColor}
+                          onChange={(e) => setAccentColor(e.target.value)}
+                          className="h-11 w-14 rounded-[10px] border border-border bg-muted p-1 cursor-pointer shrink-0"
+                          aria-label="Accent color picker"
+                        />
+                        <Input
+                          id="accentColor"
+                          name="accentColor"
+                          value={accentColor}
+                          onChange={(e) => setAccentColor(e.target.value)}
+                          placeholder="#16a34a"
+                          maxLength={7}
+                          className="h-11 rounded-[10px] bg-muted border-none font-mono font-bold uppercase"
+                        />
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        Applies to approval actions, positive badges, and success highlights.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Organization Logo, Radius, Sidebar Theme & Typography */}
+                <div className="space-y-6 pt-2 border-t border-border">
+                  <div className="space-y-2 max-w-xl">
+                    <Label htmlFor="logoUrl" className="font-bold flex items-center gap-1.5">
+                      Organization Logo URL
+                    </Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        id="logoUrl"
+                        name="logoUrl"
+                        value={logoUrl}
+                        onChange={(e) => setLogoUrl(e.target.value)}
+                        placeholder="https://example.com/logo.png (leave blank for default icon)"
+                        className="h-11 rounded-[10px] bg-muted border-none font-medium"
+                      />
+                      {logoUrl && (
+                        <img
+                          src={logoUrl}
+                          alt="Logo preview"
+                          className="h-11 w-11 rounded-[10px] object-contain border border-border bg-background p-1 shrink-0"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Replaces the default wallet icon in the sidebar, admin portal, and login screen.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-6 md:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">UI Corner Radius</Label>
+                      <Select value={borderRadius} onValueChange={setBorderRadius}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Radius" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="4px">Sharp (4px)</SelectItem>
+                          <SelectItem value="10px">Standard (10px)</SelectItem>
+                          <SelectItem value="16px">Soft / Rounded (16px)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Sidebar Surface Style</Label>
+                      <Select value={sidebarTheme} onValueChange={setSidebarTheme}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Surface" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="light">Light (Default)</SelectItem>
+                          <SelectItem value="dark">Dark Slate</SelectItem>
+                          <SelectItem value="brand">Brand-Tinted</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Typography Preset</Label>
+                      <Select value={fontFamily} onValueChange={setFontFamily}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Font" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sans">Modern Sans</SelectItem>
+                          <SelectItem value="geometric">Geometric</SelectItem>
+                          <SelectItem value="institutional">Institutional (Serif)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Attribution and Copyright Row */}
@@ -1461,6 +1773,79 @@ export default function AdminSettingsPage() {
                   </div>
                 </div>
 
+                {/* Organization Logo, Radius, Sidebar Theme & Typography */}
+                <div className="space-y-6 pt-2 border-t border-border">
+                  <div className="space-y-2 max-w-xl">
+                    <Label htmlFor="logoUrl" className="font-bold flex items-center gap-1.5">
+                      Organization Logo URL
+                    </Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        id="logoUrl"
+                        name="logoUrl"
+                        value={logoUrl}
+                        onChange={(e) => setLogoUrl(e.target.value)}
+                        placeholder="https://example.com/logo.png (leave blank for default icon)"
+                        className="h-11 rounded-[10px] bg-muted border-none font-medium"
+                      />
+                      {logoUrl && (
+                        <img
+                          src={logoUrl}
+                          alt="Logo preview"
+                          className="h-11 w-11 rounded-[10px] object-contain border border-border bg-background p-1 shrink-0"
+                        />
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Replaces the default wallet icon in the sidebar, admin portal, and login screen.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-6 md:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">UI Corner Radius</Label>
+                      <Select value={borderRadius} onValueChange={setBorderRadius}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Radius" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="4px">Sharp (4px)</SelectItem>
+                          <SelectItem value="10px">Standard (10px)</SelectItem>
+                          <SelectItem value="16px">Soft / Rounded (16px)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Sidebar Surface Style</Label>
+                      <Select value={sidebarTheme} onValueChange={setSidebarTheme}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Surface" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="light">Light (Default)</SelectItem>
+                          <SelectItem value="dark">Dark Slate</SelectItem>
+                          <SelectItem value="brand">Brand-Tinted</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-bold">Typography Preset</Label>
+                      <Select value={fontFamily} onValueChange={setFontFamily}>
+                        <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                          <SelectValue placeholder="Select Font" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sans">Modern Sans</SelectItem>
+                          <SelectItem value="geometric">Geometric</SelectItem>
+                          <SelectItem value="institutional">Institutional (Serif)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-2 pt-1">
                   <div className="space-y-1.5">
                     <Label htmlFor="fromName" className="text-xs font-bold">Sender Display Name</Label>
@@ -1488,7 +1873,7 @@ export default function AdminSettingsPage() {
                   <Label htmlFor="emailAppUrl" className="text-xs font-bold">Application Web URL</Label>
                   <Input
                     id="emailAppUrl"
-                    placeholder="e.g. https://studio-1670844393-18cbb.web.app"
+                    placeholder="e.g. https://ikimina-live-demo.web.app"
                     value={emailAppUrl}
                     onChange={(e) => setEmailAppUrl(e.target.value)}
                     className="h-10 rounded-[10px] bg-muted border-none text-xs"

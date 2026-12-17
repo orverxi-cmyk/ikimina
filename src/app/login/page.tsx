@@ -317,7 +317,11 @@ export default function LoginPage() {
         <CardHeader className="space-y-1 text-center">
           <div className="flex justify-center mb-4">
             <div className="bg-primary p-3 rounded-2xl shadow-lg shadow-primary/20">
-              <Wallet className="h-10 w-10 text-primary-foreground" />
+              {appSettings.logoUrl ? (
+                <img src={appSettings.logoUrl} alt={appName} className="h-10 w-10 object-contain rounded-lg" />
+              ) : (
+                <Wallet className="h-10 w-10 text-primary-foreground" />
+              )}
             </div>
           </div>
           <CardTitle className="text-3xl font-headline font-bold" suppressHydrationWarning>{appName}</CardTitle>

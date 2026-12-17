@@ -61,6 +61,12 @@ export type SystemSettings = {
   depositAccountNumber?: string;
   infrastructureBranding?: string;
   appName?: string;
+  primaryColor?: string;
+  accentColor?: string;
+  logoUrl?: string;
+  borderRadius?: '4px' | '10px' | '16px' | string;
+  sidebarTheme?: 'light' | 'dark' | 'brand' | string;
+  fontFamily?: 'sans' | 'geometric' | 'institutional' | string;
   aboutUs?: string;
   termsOfService?: string;
   privacyPolicy?: string;
@@ -92,6 +98,12 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   depositAccountNumber: '',
   infrastructureBranding: 'Secure Infrastructure Provided by ORVEXI',
   appName: 'Ikimina App',
+  primaryColor: '#2563eb',
+  accentColor: '#16a34a',
+  logoUrl: '',
+  borderRadius: '10px',
+  sidebarTheme: 'light',
+  fontFamily: 'sans',
   aboutUs: '',
   termsOfService: '',
   privacyPolicy: '',
@@ -375,6 +387,12 @@ export async function updateFinancialSettingsAction(data: {
   depositAccountNumber?: string,
   infrastructureBranding?: string,
   appName?: string,
+  primaryColor?: string,
+  accentColor?: string,
+  logoUrl?: string,
+  borderRadius?: string,
+  sidebarTheme?: string,
+  fontFamily?: string,
   aboutUs?: string,
   termsOfService?: string,
   privacyPolicy?: string,
