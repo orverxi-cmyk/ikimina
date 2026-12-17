@@ -330,11 +330,7 @@ export function AppSidebar() {
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                       <Link href="/contributions" className="cursor-pointer flex items-center gap-2 text-xs font-semibold py-2">
-                        {settings.logoUrl ? (
-                          <img src={settings.logoUrl} alt={appName} className="h-4 w-4 object-contain rounded-sm" />
-                        ) : (
-                          <Wallet className="h-4 w-4 text-primary" />
-                        )}
+                        <Wallet className="h-4 w-4 text-primary" />
                         <span>Savings</span>
                       </Link>
                     </DropdownMenuItem>
