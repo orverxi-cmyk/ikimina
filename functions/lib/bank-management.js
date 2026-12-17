@@ -47,7 +47,7 @@ async function assertSuperAdmin(uid, email) {
     const db = admin.firestore();
     const snap = await db.collection('users').doc(uid).get();
     const data = snap.data();
-    const isSuperAdmin = (data === null || data === void 0 ? void 0 : data.isSuperAdmin) === true || (email === null || email === void 0 ? void 0 : email.toLowerCase()) === 'tharushyamagara@gmail.com' || (data === null || data === void 0 ? void 0 : data.role) === 'admin';
+    const isSuperAdmin = (data === null || data === void 0 ? void 0 : data.isSuperAdmin) === true || (data === null || data === void 0 ? void 0 : data.role) === 'admin';
     if (!isSuperAdmin) {
         throw new https_1.HttpsError('permission-denied', 'Only Super Administrators can manage Bank of Kigali API credentials.');
     }

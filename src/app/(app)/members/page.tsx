@@ -867,8 +867,7 @@ export default function MembersPage() {
                           )}
                           {isAdmin &&
                             !['demo.admin@ikimina.rw', 'demo.member@ikimina.rw'].includes((user?.email || '').toLowerCase().trim()) &&
-                            !member.isSuperAdmin &&
-                            (member.email || '').toLowerCase().trim() !== 'tharushyamagara@gmail.com' && (
+                            !member.isSuperAdmin && (
                             <DropdownMenuItem 
                               className="text-destructive font-bold flex items-center gap-1.5 focus:text-destructive focus:bg-destructive/10" 
                               onClick={() => {

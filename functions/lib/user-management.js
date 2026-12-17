@@ -625,7 +625,7 @@ exports.deleteMember = (0, https_1.onCall)({ cors: true }, async (request) => {
     const targetUserRef = db.collection('users').doc(targetUserId);
     const targetUserSnap = await targetUserRef.get();
     const targetUserData = targetUserSnap.exists ? targetUserSnap.data() : {};
-    if (targetUserData.isSuperAdmin === true || (targetUserData.email || '').toLowerCase().trim() === 'tharushyamagara@gmail.com') {
+    if (targetUserData.isSuperAdmin === true) {
         throw new https_1.HttpsError('permission-denied', 'The primary Super Administrator account cannot be deleted.');
     }
     // Guard: Check for active loans

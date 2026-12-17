@@ -14,7 +14,7 @@ async function assertSuperAdmin(uid: string, email?: string) {
     const db = admin.firestore();
     const snap = await db.collection('users').doc(uid).get();
     const data = snap.data();
-    const isSuperAdmin = data?.isSuperAdmin === true || email?.toLowerCase() === 'tharushyamagara@gmail.com' || data?.role === 'admin';
+    const isSuperAdmin = data?.isSuperAdmin === true || data?.role === 'admin';
     if (!isSuperAdmin) {
         throw new HttpsError('permission-denied', 'Only Super Administrators can manage Bank of Kigali API credentials.');
     }

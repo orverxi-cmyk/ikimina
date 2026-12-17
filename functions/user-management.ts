@@ -636,7 +636,7 @@ export const deleteMember = onCall({ cors: true }, async (request) => {
     const targetUserSnap = await targetUserRef.get();
     const targetUserData = targetUserSnap.exists ? targetUserSnap.data()! : {};
 
-    if (targetUserData.isSuperAdmin === true || (targetUserData.email || '').toLowerCase().trim() === 'tharushyamagara@gmail.com') {
+    if (targetUserData.isSuperAdmin === true) {
         throw new HttpsError('permission-denied', 'The primary Super Administrator account cannot be deleted.');
     }
 
