@@ -58,6 +58,9 @@ import {
   updateEmailSettingsAction,
   testEmailSettingsAction,
   changeSuperAdminEmailAction,
+  getBankSettingsAction,
+  updateBankSettingsAction,
+  testBankConnectionAction,
 } from '@/lib/finance-client';
 import { getAuth, signOut } from 'firebase/auth';
 import { useToast } from '@/hooks/use-toast';
@@ -124,6 +127,20 @@ export default function AdminSettingsPage() {
   const [testEmailRecipient, setTestEmailRecipient] = useState('');
   const [isTestingEmail, setIsTestingEmail] = useState(false);
   const [testEmailResult, setTestEmailResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  // Bank of Kigali API & Secret Manager State
+  const [bkEnvironment, setBkEnvironment] = useState<'sandbox' | 'production'>('sandbox');
+  const [bkBaseUrl, setBkBaseUrl] = useState('https://api.bk.rw');
+  const [bkClientId, setBkClientId] = useState('');
+  const [bkPublicKey, setBkPublicKey] = useState('');
+  const [bkPrivateKey, setBkPrivateKey] = useState('');
+  const [bkClientSecret, setBkClientSecret] = useState('');
+  const [bkHasPrivateKey, setBkHasPrivateKey] = useState(false);
+  const [bkHasClientSecret, setBkHasClientSecret] = useState(false);
+  const [bkJustification, setBkJustification] = useState('');
+  const [isSavingBank, setIsSavingBank] = useState(false);
+  const [isTestingBank, setIsTestingBank] = useState(false);
+  const [bankTestResult, setBankTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   // Allocation Configuration (Screenshot 3) State
   const [distributeAmountInput, setDistributeAmountInput] = useState<string>('');
@@ -273,7 +290,19 @@ export default function AdminSettingsPage() {
     if (isAdmin) {
       fetchEmailSettings();
     }
-  }, [isAdmin]);
+    if (isSuperAdmin) {
+      getBankSettingsAction()
+        .then((res) => {
+          setBkEnvironment(res.environment || 'sandbox');
+          setBkBaseUrl(res.baseUrl || 'https://api.bk.rw');
+          setBkClientId(res.clientId || '');
+          setBkPublicKey(res.publicKey || '');
+          setBkHasPrivateKey(res.hasPrivateKey);
+          setBkHasClientSecret(res.hasClientSecret);
+        })
+        .catch(() => {});
+    }
+  }, [isAdmin, isSuperAdmin]);
 
   useEffect(() => {
     if (isSuperAdmin && user) {
@@ -668,7 +697,7 @@ export default function AdminSettingsPage() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4 sm:space-y-6">
         <div className="w-full overflow-x-auto no-scrollbar pb-1">
-          <TabsList className="inline-flex w-full min-w-max sm:min-w-0 sm:grid sm:grid-cols-5 bg-muted p-1 rounded-xl h-11 border border-border/60 gap-1">
+          <TabsList className="inline-flex w-full min-w-max sm:min-w-0 sm:grid sm:grid-cols-6 bg-muted p-1 rounded-xl h-11 border border-border/60 gap-1">
             <TabsTrigger id="tab-financials" value="financials" className="rounded-lg font-bold text-xs gap-2 px-3 sm:px-4 whitespace-nowrap shrink-0 data-[state=active]:bg-background data-[state=active]:shadow-sm">
               <Wallet className="h-4 w-4 text-primary" /> Financials
             </TabsTrigger>
@@ -681,6 +710,11 @@ export default function AdminSettingsPage() {
             <TabsTrigger id="tab-email" value="email" className="rounded-lg font-bold text-xs gap-2 px-3 sm:px-4 whitespace-nowrap shrink-0 data-[state=active]:bg-background data-[state=active]:shadow-sm">
               <Mail className="h-4 w-4 text-primary" /> Email Delivery
             </TabsTrigger>
+            {isSuperAdmin && (
+              <TabsTrigger id="tab-bank" value="bank" className="rounded-lg font-bold text-xs gap-2 px-3 sm:px-4 whitespace-nowrap shrink-0 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+                <Landmark className="h-4 w-4 text-primary" /> Bank API
+              </TabsTrigger>
+            )}
             {isSuperAdmin && (
               <TabsTrigger id="tab-reset" value="reset" className="rounded-lg font-bold text-xs gap-2 px-3 sm:px-4 whitespace-nowrap shrink-0 data-[state=active]:bg-background data-[state=active]:text-destructive data-[state=active]:shadow-sm">
                 <RotateCcw className="h-4 w-4" /> Reset
@@ -2168,6 +2202,183 @@ export default function AdminSettingsPage() {
                       {wipeScriptExists === false ? 'Wipe Script Deleted (Wipe Permanently Disabled)' : 'Delete Wipe Script from Server'}
                     </Button>
                   </div>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
+        {/* 6. BANK OF KIGALI API & SECRET MANAGER TAB */}
+        {isSuperAdmin && (
+          <TabsContent value="bank" className="mt-0 space-y-6">
+            <Card className="border border-border shadow-sm bg-card rounded-[10px]">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-xl text-primary">
+                  <Landmark className="h-5 w-5" /> Bank of Kigali API Integration
+                </CardTitle>
+                <CardDescription>
+                  Configure Bank of Kigali API credentials. Private keys and client secrets are stored securely in Google Cloud Secret Manager and never exposed to the browser.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="grid gap-6 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold">Environment</Label>
+                    <Select value={bkEnvironment} onValueChange={(v: 'sandbox' | 'production') => setBkEnvironment(v)}>
+                      <SelectTrigger className="h-11 rounded-[10px] bg-muted border-none">
+                        <SelectValue placeholder="Select Environment" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="sandbox">Sandbox (Testing)</SelectItem>
+                        <SelectItem value="production">Production (Live)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="bkBaseUrl" className="text-xs font-bold">API Base URL</Label>
+                    <Input
+                      id="bkBaseUrl"
+                      value={bkBaseUrl}
+                      onChange={(e) => setBkBaseUrl(e.target.value)}
+                      placeholder="https://api.bk.rw"
+                      className="h-11 rounded-[10px] bg-muted border-none font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="bkClientId" className="text-xs font-bold">Client / Merchant ID</Label>
+                  <Input
+                    id="bkClientId"
+                    value={bkClientId}
+                    onChange={(e) => setBkClientId(e.target.value)}
+                    placeholder="Enter Bank of Kigali Client ID"
+                    className="h-11 rounded-[10px] bg-muted border-none font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="bkPublicKey" className="text-xs font-bold">Public Key (PEM / Key String)</Label>
+                  <Textarea
+                    id="bkPublicKey"
+                    value={bkPublicKey}
+                    onChange={(e) => setBkPublicKey(e.target.value)}
+                    placeholder="-----BEGIN PUBLIC KEY-----&#10;...&#10;-----END PUBLIC KEY-----"
+                    rows={4}
+                    className="rounded-[10px] bg-muted border-none font-mono text-xs resize-y"
+                  />
+                </div>
+
+                <div className="grid gap-6 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="bkPrivateKey" className="text-xs font-bold">Private Key (Secret Manager)</Label>
+                      {bkHasPrivateKey && (
+                        <Badge className="bg-emerald-500/10 text-emerald-700 border-none text-[9px] font-bold">Stored in Secret Manager</Badge>
+                      )}
+                    </div>
+                    <Textarea
+                      id="bkPrivateKey"
+                      value={bkPrivateKey}
+                      onChange={(e) => setBkPrivateKey(e.target.value)}
+                      placeholder={bkHasPrivateKey ? 'Configured — paste new private key only to rotate' : '-----BEGIN PRIVATE KEY-----...'}
+                      rows={4}
+                      className="rounded-[10px] bg-muted border-none font-mono text-xs resize-y"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="bkClientSecret" className="text-xs font-bold">Client Secret (Secret Manager)</Label>
+                      {bkHasClientSecret && (
+                        <Badge className="bg-emerald-500/10 text-emerald-700 border-none text-[9px] font-bold">Stored in Secret Manager</Badge>
+                      )}
+                    </div>
+                    <Input
+                      id="bkClientSecret"
+                      type="password"
+                      value={bkClientSecret}
+                      onChange={(e) => setBkClientSecret(e.target.value)}
+                      placeholder={bkHasClientSecret ? '•••••••••••••••• (enter to rotate)' : 'Enter Client Secret'}
+                      className="h-11 rounded-[10px] bg-muted border-none font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-border">
+                  <Label htmlFor="bkJustification" className="text-xs font-bold">Audit Justification *</Label>
+                  <Input
+                    id="bkJustification"
+                    value={bkJustification}
+                    onChange={(e) => setBkJustification(e.target.value)}
+                    placeholder="E.g., Configured Bank of Kigali sandbox API keys"
+                    className="h-11 rounded-[10px] bg-muted border-none text-xs"
+                  />
+                </div>
+
+                {bankTestResult && (
+                  <div className={`p-3 rounded-xl text-xs font-medium border ${bankTestResult.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700' : 'bg-destructive/10 border-destructive/30 text-destructive'}`}>
+                    {bankTestResult.message}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <Button
+                    type="button"
+                    disabled={isSavingBank}
+                    onClick={async () => {
+                      if (!bkJustification.trim()) {
+                        return toast({ variant: 'destructive', title: 'Justification Required', description: 'Please enter an audit justification.' });
+                      }
+                      setIsSavingBank(true);
+                      try {
+                        await updateBankSettingsAction({
+                          environment: bkEnvironment,
+                          baseUrl: bkBaseUrl,
+                          clientId: bkClientId,
+                          publicKey: bkPublicKey,
+                          privateKey: bkPrivateKey || undefined,
+                          clientSecret: bkClientSecret || undefined,
+                          justification: bkJustification.trim(),
+                        });
+                        if (bkPrivateKey.trim()) setBkHasPrivateKey(true);
+                        if (bkClientSecret.trim()) setBkHasClientSecret(true);
+                        setBkPrivateKey('');
+                        setBkClientSecret('');
+                        setBkJustification('');
+                        toast({ title: 'Bank API Saved', description: 'Bank of Kigali settings and Secret Manager keys updated.' });
+                      } catch (err: any) {
+                        toast({ variant: 'destructive', title: 'Save Failed', description: err.message });
+                      } finally {
+                        setIsSavingBank(false);
+                      }
+                    }}
+                    className="h-11 px-6 rounded-[10px] font-bold"
+                  >
+                    {isSavingBank ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                    Save Bank API Settings
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isTestingBank}
+                    onClick={async () => {
+                      setIsTestingBank(true);
+                      setBankTestResult(null);
+                      try {
+                        const res = await testBankConnectionAction();
+                        setBankTestResult(res);
+                      } catch (err: any) {
+                        setBankTestResult({ success: false, message: err.message });
+                      } finally {
+                        setIsTestingBank(false);
+                      }
+                    }}
+                    className="h-11 px-5 rounded-[10px] font-bold"
+                  >
+                    {isTestingBank ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
+                    Test Connection
+                  </Button>
                 </div>
               </CardContent>
             </Card>

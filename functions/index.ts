@@ -18,3 +18,4 @@ export * from './expense-management';
 export * from './email-management';
 export * from './final-payout-management';
 export * from './notification-service';
+export * from './bank-management';

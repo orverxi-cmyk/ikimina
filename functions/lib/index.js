@@ -54,4 +54,5 @@ __exportStar(require("./expense-management"), exports);
 __exportStar(require("./email-management"), exports);
 __exportStar(require("./final-payout-management"), exports);
 __exportStar(require("./notification-service"), exports);
+__exportStar(require("./bank-management"), exports);
 //# sourceMappingURL=index.js.map
