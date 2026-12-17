@@ -487,7 +487,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
         <div className="flex items-center justify-center gap-2">
           <div className="bg-white p-1.5 rounded-lg shadow-lg">
-            <Wallet className="h-4 w-4 md:h-5 md:w-5 text-primary" />
+            {settings.logoUrl ? (
+              <img src={settings.logoUrl} alt={appName} className="h-4 w-4 md:h-5 md:w-5 object-contain rounded-sm" />
+            ) : (
+              <Wallet className="h-4 w-4 md:h-5 md:w-5 text-primary" />
+            )}
           </div>
           <span className="font-headline text-sm md:text-lg font-bold tracking-tight text-white uppercase whitespace-nowrap">
             {settings.appName?.trim() || 'Ikimina App'}

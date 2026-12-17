@@ -61,6 +61,12 @@ export type SystemSettings = {
   depositAccountNumber?: string;
   infrastructureBranding?: string;
   appName?: string;
+  primaryColor?: string;
+  accentColor?: string;
+  logoUrl?: string;
+  borderRadius?: '4px' | '10px' | '16px' | string;
+  sidebarTheme?: 'light' | 'dark' | 'brand' | string;
+  fontFamily?: 'sans' | 'geometric' | 'institutional' | string;
   aboutUs?: string;
   termsOfService?: string;
   privacyPolicy?: string;
@@ -92,6 +98,12 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   depositAccountNumber: '',
   infrastructureBranding: 'Secure Infrastructure Provided by ORVEXI',
   appName: 'Ikimina App',
+  primaryColor: '#2563eb',
+  accentColor: '#16a34a',
+  logoUrl: '',
+  borderRadius: '10px',
+  sidebarTheme: 'light',
+  fontFamily: 'sans',
   aboutUs: '',
   termsOfService: '',
   privacyPolicy: '',
@@ -375,6 +387,12 @@ export async function updateFinancialSettingsAction(data: {
   depositAccountNumber?: string,
   infrastructureBranding?: string,
   appName?: string,
+  primaryColor?: string,
+  accentColor?: string,
+  logoUrl?: string,
+  borderRadius?: string,
+  sidebarTheme?: string,
+  fontFamily?: string,
   aboutUs?: string,
   termsOfService?: string,
   privacyPolicy?: string,
@@ -1552,3 +1570,53 @@ export async function confirmLoanDetailsAction(data: {
   }
 }
 
+
+
+export async function getBankSettingsAction() {
+  const functions = getFinanceFunctions();
+  const fn = httpsCallable(functions, 'getBankSettings');
+  try {
+    const result = await fn({});
+    return result.data as {
+      environment: 'sandbox' | 'production';
+      baseUrl: string;
+      clientId: string;
+      publicKey: string;
+      hasPrivateKey: boolean;
+      hasClientSecret: boolean;
+      isConfigured: boolean;
+    };
+  } catch (error: any) {
+    throw formatFinanceActionError(error, 'Failed to load Bank of Kigali API settings.');
+  }
+}
+
+export async function updateBankSettingsAction(data: {
+  environment: 'sandbox' | 'production';
+  baseUrl: string;
+  clientId: string;
+  publicKey: string;
+  privateKey?: string;
+  clientSecret?: string;
+  justification: string;
+}) {
+  const functions = getFinanceFunctions();
+  const fn = httpsCallable(functions, 'updateBankSettings');
+  try {
+    const result = await fn(data);
+    return result.data as { success: boolean };
+  } catch (error: any) {
+    throw formatFinanceActionError(error, 'Failed to save Bank of Kigali API settings.');
+  }
+}
+
+export async function testBankConnectionAction() {
+  const functions = getFinanceFunctions();
+  const fn = httpsCallable(functions, 'testBankConnection');
+  try {
+    const result = await fn({});
+    return result.data as { success: boolean; message: string };
+  } catch (error: any) {
+    throw formatFinanceActionError(error, 'Failed to test Bank of Kigali API connection.');
+  }
+}

@@ -74,7 +74,7 @@ service cloud.firestore {
     // System financial policy, footer and platform branding settings (Public read for unauthenticated views).
     // Note: settings/email contains sensitive SMTP secrets and is strictly blocked from direct client reads.
     match /settings/{docId} {
-      allow read: if docId != 'email';
+      allow read: if docId != 'email' && docId != 'bank_of_kigali';
       allow write: if false;
     }
 

@@ -31,8 +31,31 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 221 83% 53%;
+    --accent-brand: 142 76% 36%;
     --radius: 10px; /* Standardized 10px Corners */
   }
+}
+
+/* Dynamic theme overrides for hardcoded blue/green accents */
+.bg-blue-600 { background-color: hsl(var(--primary)) !important; }
+.text-blue-600 { color: hsl(var(--primary)) !important; }
+.border-blue-600 { border-color: hsl(var(--primary)) !important; }
+.bg-emerald-600, .bg-green-600 { background-color: hsl(var(--accent-brand)) !important; }
+.text-emerald-600, .text-green-600 { color: hsl(var(--accent-brand)) !important; }
+.border-emerald-600, .border-green-600 { border-color: hsl(var(--accent-brand)) !important; }
+
+/* Sidebar Surface Themes */
+[data-sidebar-theme="dark"] [data-sidebar="sidebar"] {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #1e293b !important;
+}
+[data-sidebar-theme="dark"] [data-sidebar="sidebar"] .text-muted-foreground {
+  color: #94a3b8 !important;
+}
+[data-sidebar-theme="brand"] [data-sidebar="sidebar"] {
+  background-color: hsl(var(--primary) / 0.08) !important;
+  border-color: hsl(var(--primary) / 0.2) !important;
 }
 
 @layer base {
