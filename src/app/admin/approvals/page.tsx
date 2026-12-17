@@ -2216,7 +2216,7 @@ export default function ApprovalsHubPage() {
                 >
                   {deletionSubTab === 'pending' ? 'Show All History' : 'Show Pending Only'}
                 </Button>
-                {isSuperAdmin && (
+                {isSuperAdmin && !['demo.admin@ikimina.rw', 'demo.member@ikimina.rw'].includes((user?.email || '').toLowerCase().trim()) && (
                   <Button 
                     size="sm" 
                     variant="secondary" 

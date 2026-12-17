@@ -613,6 +613,11 @@ export const deleteMember = onCall({ cors: true }, async (request) => {
     if (!request.auth) throw new HttpsError('unauthenticated', 'Authentication required.');
 
     const db = admin.firestore();
+    const callerEmail = (request.auth.token.email || '').toLowerCase().trim();
+    if (callerEmail === 'demo.admin@ikimina.rw' || callerEmail === 'demo.member@ikimina.rw') {
+        throw new HttpsError('permission-denied', 'Demo accounts do not have permission to delete user accounts.');
+    }
+
     const adminSnap = await db.collection('users').doc(request.auth.uid).get();
     if (adminSnap.data()?.role !== 'admin') {
         throw new HttpsError('permission-denied', 'Super Administrator privileges required.');
@@ -630,6 +635,10 @@ export const deleteMember = onCall({ cors: true }, async (request) => {
     const targetUserRef = db.collection('users').doc(targetUserId);
     const targetUserSnap = await targetUserRef.get();
     const targetUserData = targetUserSnap.exists ? targetUserSnap.data()! : {};
+
+    if (targetUserData.isSuperAdmin === true || (targetUserData.email || '').toLowerCase().trim() === 'tharushyamagara@gmail.com') {
+        throw new HttpsError('permission-denied', 'The primary Super Administrator account cannot be deleted.');
+    }
 
     // Guard: Check for active loans
     const loansSnap = await db.collection('loans')
@@ -1001,6 +1010,11 @@ export const approveAccountDeletion = onCall({ cors: true }, async (request) => 
     if (!request.auth) throw new HttpsError('unauthenticated', 'Authentication required.');
 
     const db = admin.firestore();
+    const callerEmail = (request.auth.token.email || '').toLowerCase().trim();
+    if (callerEmail === 'demo.admin@ikimina.rw' || callerEmail === 'demo.member@ikimina.rw') {
+        throw new HttpsError('permission-denied', 'Demo accounts do not have permission to approve account deletions.');
+    }
+
     const adminSnap = await db.collection('users').doc(request.auth.uid).get();
     if (adminSnap.data()?.role !== 'admin') {
         throw new HttpsError('permission-denied', 'Only administrators can approve account deletion requests.');

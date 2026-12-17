@@ -865,16 +865,21 @@ export default function MembersPage() {
                               </Link>
                             </DropdownMenuItem>
                           )}
-                          <DropdownMenuItem 
-                            className="text-destructive font-bold flex items-center gap-1.5 focus:text-destructive focus:bg-destructive/10" 
-                            onClick={() => {
-                              setMemberToDelete(member);
-                              setDeleteJustification('');
-                              setIsDeleteDialogOpen(true);
-                            }}
-                          >
-                            <UserX className="h-4 w-4" /> Delete Account
-                          </DropdownMenuItem>
+                          {isAdmin &&
+                            !['demo.admin@ikimina.rw', 'demo.member@ikimina.rw'].includes((user?.email || '').toLowerCase().trim()) &&
+                            !member.isSuperAdmin &&
+                            (member.email || '').toLowerCase().trim() !== 'tharushyamagara@gmail.com' && (
+                            <DropdownMenuItem 
+                              className="text-destructive font-bold flex items-center gap-1.5 focus:text-destructive focus:bg-destructive/10" 
+                              onClick={() => {
+                                setMemberToDelete(member);
+                                setDeleteJustification('');
+                                setIsDeleteDialogOpen(true);
+                              }}
+                            >
+                              <UserX className="h-4 w-4" /> Delete Account
+                            </DropdownMenuItem>
+                          )}
                         </DropdownMenuContent>
                        </DropdownMenu>
                     </TableCell>
